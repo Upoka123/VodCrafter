@@ -204,6 +204,12 @@ add_marker {t,label}   update_marker {marker,patch}   remove_marker {marker}   u
 /// Preferences a model may change. Keys, addresses and folders stay with the user.
 const PREFERENCES: &[&str] = &["theme", "llm_provider", "llm_model", "llm_scan_model", "llm_effort", "openai_model", "whisper_model", "language", "speaker_detection", "visual_analysis", "ocr", "vision_review", "encoder"];
 
+/// Tools only open files of this computer: a network path would sign the user in at a foreign server.
+/// In the app itself network drives can be chosen as usual.
+fn local(path: &str) -> Result<&Path> {
+    if path.trim_start().replace('/', "\\").starts_with("\\\\") { Err(Error::invalid("give the full path of a file on this computer, such as C:\\Videos\\a.mp4")) } else { Ok(Path::new(path)) }
+}
+
 /// Not offered to the assistant in the editor, which works without asking.
 const EXTERNAL_ONLY: &[&str] = &["delete", "settings", "publish", "automations"];
 
@@ -233,7 +239,7 @@ pub const TOOLS: &[Tool] = &[
         writes: true,
         run: |app, a| match a.s("action") {
             "import" => {
-                let m = media::import(app, Path::new(a.need("path")?), a.need("role")?, None)?;
+                let m = media::import(app, local(a.need("path")?)?, a.need("role")?, None)?;
                 Ok(json!({"media": m.id, "name": m.name, "duration": to_secs(m.duration)}))
             }
             "download" => started(media::download(app, a.need("url")?.trim(), a.need("role")?, a.s("folder"))?),
@@ -241,7 +247,7 @@ pub const TOOLS: &[Tool] = &[
                 media::rename(app, a.need("media")?, a.need("name")?)?;
                 done()
             }
-            "relink" => Ok(json!({"media": media::relink(app, a.need("media")?, Path::new(a.need("path")?))?.id})),
+            "relink" => Ok(json!({"media": media::relink(app, a.need("media")?, local(a.need("path")?)?)?.id})),
             "proxy" => started(media::request_proxy(app, &media::get(app, a.need("media")?)?)?),
             "rename_speaker" => {
                 signals::rename_speaker(app, a.need("media")?, a.v["speaker"].as_i64().ok_or_else(|| Error::invalid("this needs \"speaker\""))?, a.need("name")?)?;
@@ -364,6 +370,9 @@ pub const TOOLS: &[Tool] = &[
             }
             "add_covers" => {
                 let paths: Vec<String> = a.v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect();
+                for p in &paths {
+                    local(p)?;
+                }
                 folders::add_covers(app, a.need("folder")?, &paths)?;
                 done()
             }
@@ -540,7 +549,12 @@ pub const TOOLS: &[Tool] = &[
                 "make" => started(publish::enqueue(app, p, a.s("wishes"))?),
                 "get" => publish::view(app, p).map(|v| if v.is_null() { "nothing written yet".into() } else { brief(v) }),
                 "update" => publish::update(app, p, &a.v["patch"]).map(brief),
-                "cover" => publish::cover(app, p, c, &a.v["patch"]).map(brief),
+                "cover" => {
+                    if let Some(f) = a.v["patch"]["path"].as_str() {
+                        local(f)?;
+                    }
+                    publish::cover(app, p, c, &a.v["patch"]).map(brief)
+                }
                 "remove_cover" => publish::remove_cover(app, p, a.need("cover")?).map(brief),
                 _ => {
                     let k = publish::find(app, p)?.ok_or_else(|| Error::NotFound("cover".into()))?;

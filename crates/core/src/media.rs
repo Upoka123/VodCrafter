@@ -349,20 +349,57 @@ fn check_public(url: &str) -> Result<()> {
     if all.all(|a| public(a.ip())) { Ok(()) } else { Err(Error::invalid("this address leads into a private network")) }
 }
 
+/// For addresses that come from outside: every address a redirect leads to passes the same check.
+fn web() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if a.previous().len() < 5 && check_public(a.url().as_str()).is_ok() { a.follow() } else { a.error("the address leads somewhere that is not allowed") }
+        }))
+        .build()
+}
+
+/// A picture from the web as a JPEG of cover size. FFmpeg only gets to see the downloaded file.
+pub fn fetch_picture(app: &App, url: &str, out: &Path) -> Result<()> {
+    check_public(url)?;
+    let bytes = app.block_on(async {
+        let mut r = web()?.get(url).timeout(std::time::Duration::from_secs(30)).send().await?.error_for_status()?;
+        let mut v = vec![];
+        while let Some(c) = r.chunk().await? {
+            v.extend_from_slice(&c);
+            if v.len() > 20 << 20 {
+                break;
+            }
+        }
+        Ok::<_, reqwest::Error>(v)
+    });
+    let bytes = bytes.map_err(|e| Error::Invalid(format!("the picture could not be loaded: {e}")))?;
+    let known = bytes.starts_with(&[0xff, 0xd8]) || bytes.starts_with(b"\x89PNG") || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"));
+    if !known || bytes.len() > 20 << 20 {
+        return Err(Error::invalid("this address is not a picture"));
+    }
+    let tmp = app.paths.tmp().join(format!("web_{}", new_id()));
+    std::fs::write(&tmp, bytes)?;
+    let r = shrink_picture(app, &tmp, out);
+    let _ = std::fs::remove_file(&tmp);
+    r
+}
+
+/// A picture file as a JPEG of cover size.
+pub fn shrink_picture(app: &App, from: &Path, out: &Path) -> Result<()> {
+    let o = app.ff()?.cmd().args(["-protocol_whitelist", "file", "-i"]).arg(from).args(["-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y"]).arg(out).output()?;
+    if out.is_file() { Ok(()) } else { Err(Error::Ffmpeg(last_line(&o.stderr))) }
+}
+
 /// Title and file name template for links straight to a playlist.
 fn direct_name(ctx: &Ctx, url: &str) -> Result<Option<(String, String)>> {
     let path = url.split(['?', '#']).next().unwrap_or("");
     if !path.to_lowercase().ends_with(".m3u8") {
         return Ok(None);
     }
-    // Every address a redirect leads to has to pass the same check.
-    let web = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::custom(|a| if a.previous().len() < 5 && check_public(a.url().as_str()).is_ok() { a.follow() } else { a.stop() }))
-        .build()
-        .unwrap_or_default();
     let text = ctx
         .app
-        .block_on(async { web.get(url).timeout(std::time::Duration::from_secs(30)).send().await?.error_for_status()?.text().await })
+        .block_on(async { web()?.get(url).timeout(std::time::Duration::from_secs(30)).send().await?.error_for_status()?.text().await })
         .map_err(|e| Error::Invalid(format!("the playlist could not be opened: {}", e.without_url())))?;
     if !text.trim_start().starts_with("#EXTM3U") {
         return Err(Error::invalid("this link does not lead to a video playlist"));
@@ -447,8 +484,8 @@ pub fn read_page(ctx: &Ctx, url: &str, cover: &Path) -> Result<Json> {
     if !page.is_object() {
         return Err(Error::Invalid(last_line(r.err().unwrap_or_default().as_bytes())));
     }
-    if let Some(u) = page["thumbnail"].as_str().filter(|u| check_public(u).is_ok()) {
-        let _ = app.ff()?.cmd().args(["-i", u, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y"]).arg(cover).output();
+    if let Some(e) = page["thumbnail"].as_str().and_then(|u| fetch_picture(app, u, cover).err()) {
+        tracing::warn!("cover of {url}: {e}");
     }
     page["cover"] = if cover.is_file() { cover.to_string_lossy().into() } else { Json::Null };
     Ok(page)

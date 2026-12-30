@@ -275,21 +275,14 @@ pub fn add_covers(app: &App, id: &str, paths: &[String]) -> Result<Folder> {
     for p in paths {
         let out = app.paths.covers().join(format!("ref_{}.jpg", new_id()));
         let p = std::path::absolute(p)?;
-        // Network and device paths would make FFmpeg contact another computer.
-        if p.to_string_lossy().starts_with(r"\\") || !p.is_file() {
+        if !p.is_file() {
             return Err(Error::NotFound(format!("picture {}", p.display())));
         }
-        picture(app, &p.to_string_lossy(), "file", &out)?;
+        media::shrink_picture(app, &p, &out)?;
         f.data.covers.push(out.to_string_lossy().into());
     }
     save(app, id, &f.name, &f.data)?;
     get(app, id)
-}
-
-/// A picture as a JPEG of cover size. `via` are the protocols FFmpeg may use for it.
-fn picture(app: &App, from: &str, via: &str, out: &std::path::Path) -> Result<()> {
-    let o = app.ff()?.cmd().args(["-protocol_whitelist", via, "-i", from, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y"]).arg(out).output()?;
-    if out.is_file() { Ok(()) } else { Err(Error::Ffmpeg(crate::ff::last_line(&o.stderr))) }
 }
 
 pub fn learn(app: &App, id: &str) -> Result<Job> {
@@ -347,7 +340,7 @@ fn study_channel(ctx: &Ctx, d: &mut Data) -> Result<()> {
         let Some(id) = v["id"].as_str().filter(|i| i.len() == 11 && i.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))) else { continue };
         let out = app.paths.covers().join(format!("chan_{id}.jpg"));
         // The large picture does not exist for every video.
-        if out.is_file() || ["maxresdefault", "mqdefault"].iter().any(|n| picture(app, &format!("https://i.ytimg.com/vi/{id}/{n}.jpg"), "https,tls,tcp", &out).is_ok()) {
+        if out.is_file() || ["maxresdefault", "mqdefault"].iter().any(|n| media::fetch_picture(app, &format!("https://i.ytimg.com/vi/{id}/{n}.jpg"), &out).is_ok()) {
             d.covers.push(out.to_string_lossy().into());
         }
     }
