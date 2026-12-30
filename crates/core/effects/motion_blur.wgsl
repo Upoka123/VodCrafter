@@ -1,0 +1,2 @@
+/*{"id": "motion_blur", "name": "Directional blur", "category": "Blur", "type": "effect", "passes": 2, "hint": "", "params": [{"id": "radius", "name": "Length", "type": "number", "default": 40, "min": 0, "max": 300, "step": 1, "unit": "px"}, {"id": "angle", "name": "Angle", "type": "number", "default": 0, "min": -180, "max": 180, "step": 1, "unit": "\u00b0"}]}*/
+fn fx(uv: vec2f) -> vec4f { return gauss(uv, rot(vec2f(1.0, 0.0), p_angle()) * p_radius() * px() * select(0.2, 1.0, u.pass_i < 0.5) / u.res); }

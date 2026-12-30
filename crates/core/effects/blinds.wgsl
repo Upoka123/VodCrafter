@@ -1,0 +1,3 @@
+/*{"id": "blinds", "name": "Blinds", "category": "Transition", "type": "transition", "passes": 1, "hint": "", "params": [{"id": "count", "name": "Blinds", "type": "number", "default": 12, "min": 2, "max": 60, "step": 1, "unit": ""}, {"id": "angle", "name": "Angle", "type": "number", "default": 0, "min": -180, "max": 180, "step": 1, "unit": "\u00b0"}]}*/
+// Ported from EffectCraft (storytold/effectcraft), Venetian Blinds; MIT OR Apache-2.0. See THIRD_PARTY_NOTICES.md.
+fn fx(uv: vec2f) -> vec4f { let q = rot((uv - 0.5) * vec2f(u.res.x / u.res.y, 1.0), -p_angle()).y + 0.5; let d = fract(q * p_count()); let s = p_count() / u.res.y * 1.5; return mix(from_tex(uv), to_tex(uv), 1.0 - smoothstep(-s, s, d - (u.progress * (1.0 + 2.0 * s) - s))); }

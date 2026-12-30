@@ -1,0 +1,12 @@
+[package]
+name = "vodcrafter-cli"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+vodcrafter-core.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

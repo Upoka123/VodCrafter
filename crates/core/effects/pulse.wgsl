@@ -1,0 +1,2 @@
+/*{"id": "pulse", "name": "Zoom pulse", "category": "Motion", "type": "effect", "passes": 1, "hint": "", "params": [{"id": "amount", "name": "Amount", "type": "number", "default": 0.06, "min": 0, "max": 0.5, "step": 0.01, "unit": ""}, {"id": "rate", "name": "Per second", "type": "number", "default": 2, "min": 0.1, "max": 10, "step": 0.1, "unit": ""}]}*/
+fn fx(uv: vec2f) -> vec4f { let k = exp(-fract(u.time * p_rate()) * 5.0) * p_amount(); return src((uv - 0.5) / (1.0 + k) + 0.5); }

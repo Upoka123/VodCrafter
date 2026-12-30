@@ -1,0 +1,3 @@
+/*{"id": "stretch_cut", "name": "Stretch", "category": "Transition", "type": "transition", "passes": 1, "hint": "", "params": [{"id": "left", "name": "To the left", "type": "bool", "default": false}]}*/
+// Ported from FilmCraft (storytold/filmcraft), Stretch; MIT OR Apache-2.0. See THIRD_PARTY_NOTICES.md.
+fn fx(uv: vec2f) -> vec4f { let p = u.progress; let e = p * p * (3.0 - 2.0 * p); let x = select(uv.x, 1.0 - uv.x, p_left() > 0.5); var a: vec2f; if (x < e) { a = vec2f(x / max(e, 1e-4), uv.y); } else { a = vec2f((x - e) / max(1.0 - e, 1e-4), uv.y); } let q = vec2f(select(a.x, 1.0 - a.x, p_left() > 0.5), a.y); return select(from_tex(q), to_tex(q), x < e); }

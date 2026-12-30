@@ -1,0 +1,2 @@
+/*{"id": "grain", "name": "Film grain", "category": "Film", "type": "effect", "passes": 1, "hint": "", "params": [{"id": "amount", "name": "Amount", "type": "number", "default": 0.12, "min": 0, "max": 1, "step": 0.01, "unit": ""}, {"id": "size", "name": "Size", "type": "number", "default": 1.5, "min": 0.5, "max": 6, "step": 0.1, "unit": "px"}]}*/
+fn fx(uv: vec2f) -> vec4f { let s = src(uv); let n = hash(floor(uv * u.res / (p_size() * px())) + fract(u.time * 24.0) * 61.0) - 0.5; return vec4f(clamp(s.rgb + n * p_amount() * s.a, vec3f(0.0), vec3f(s.a)), s.a); }

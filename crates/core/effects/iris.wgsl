@@ -1,0 +1,2 @@
+/*{"id": "iris", "name": "Iris", "category": "Transition", "type": "transition", "passes": 1, "hint": "", "params": [{"id": "softness", "name": "Softness", "type": "number", "default": 0.03, "min": 0, "max": 0.5, "step": 0.01, "unit": ""}]}*/
+fn fx(uv: vec2f) -> vec4f { let a = u.res.x / u.res.y; let d = length((uv - 0.5) * vec2f(a, 1.0)); let m = length(vec2f(a, 1.0)) * 0.5; let s = max(p_softness(), 0.002); return mix(to_tex(uv), from_tex(uv), smoothstep(-s, 0.0, d - u.progress * (m + s))); }

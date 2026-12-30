@@ -1,0 +1,4 @@
+/*{"id": "turbulence", "name": "Turbulence", "category": "Distort", "type": "effect", "passes": 1, "hint": "heat haze, drunk or dream look", "params": [{"id": "amount", "name": "Amount", "type": "number", "default": 30, "min": 0, "max": 300, "step": 1, "unit": "px"}, {"id": "size", "name": "Size", "type": "number", "default": 180, "min": 10, "max": 1000, "step": 5, "unit": "px"}, {"id": "speed", "name": "Speed", "type": "number", "default": 0.6, "min": 0, "max": 6, "step": 0.1, "unit": ""}]}*/
+// Ported from EffectCraft (storytold/effectcraft), Turbulent Displace; MIT OR Apache-2.0. See THIRD_PARTY_NOTICES.md.
+fn swirl(q: vec2f) -> f32 { return noise(q) * 0.6 + noise(q * 2.1 + 7.3) * 0.28 + noise(q * 4.3 + 3.1) * 0.12 - 0.5; }
+fn fx(uv: vec2f) -> vec4f { let q = uv * u.res / (p_size() * px()); let t = vec2f(0.0, u.time * p_speed()) + u.seed; return src(mirror(uv + vec2f(swirl(q + t), swirl(q.yx + t + 17.0)) * 2.0 * p_amount() * px() / u.res)); }

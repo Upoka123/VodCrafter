@@ -1,0 +1,2 @@
+/*{"id": "rgb_split", "name": "RGB split", "category": "Distort", "type": "effect", "passes": 1, "hint": "", "params": [{"id": "amount", "name": "Amount", "type": "number", "default": 8, "min": 0, "max": 80, "step": 0.5, "unit": "px"}, {"id": "angle", "name": "Angle", "type": "number", "default": 0, "min": -180, "max": 180, "step": 1, "unit": "\u00b0"}]}*/
+fn fx(uv: vec2f) -> vec4f { let d = rot(vec2f(1.0, 0.0), p_angle()) * p_amount() * px() / u.res; let a = src(uv + d); let g = src(uv); let b = src(uv - d); return vec4f(a.r, g.g, b.b, max(g.a, max(a.a, b.a))); }

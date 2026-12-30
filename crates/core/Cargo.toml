@@ -1,0 +1,38 @@
+[package]
+name = "vodcrafter-core"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+thiserror = "2"
+rusqlite = { version = "0.44", features = ["bundled", "functions"] }
+zstd = "0.14"
+uuid = { version = "1", features = ["v4"] }
+wgpu = "31"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+cosmic-text = "0.19"
+tiny-skia = "0.12"
+png = "0.18"
+axum = "0.8"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["cors", "fs"] }
+tokio-stream = "0.1"
+futures-util = "0.3"
+reqwest = { version = "0.13", features = ["json", "stream", "form"] }
+anthropic = "0.5"
+base64 = "0.23"
+parking_lot = "0.13"
+directories = "6"
+sysinfo = { version = "0.40", default-features = false, features = ["disk", "system"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+sha2 = "0.11.3"
+keyring = { version = "3", features = ["windows-native"] }

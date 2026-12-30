@@ -1,0 +1,41 @@
+# Build output and dependencies
+node_modules/
+target/
+dist/
+.venv/
+__pycache__/
+*.py[cod]
+src-tauri/binaries/
+src-tauri/gen/
+*.tsbuildinfo
+
+# Local caches, libraries and recordings
+.cache/
+.vodcrafter-dev/
+VodCrafter Library/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Secrets: signing keys, tokens, local settings
+.env
+.env.*
+!.env.example
+*.key
+*.key.pub
+*.pem
+*.pfx
+*.p12
+credentials*.json
+client_secret*.json
+.claude/
+
+# Editors and systems
+.idea/
+.vs/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,3 @@
+/*{"id": "blocks", "name": "Blocks", "category": "Transition", "type": "transition", "passes": 1, "hint": "", "params": [{"id": "size", "name": "Block size", "type": "number", "default": 90, "min": 8, "max": 400, "step": 2, "unit": "px"}, {"id": "direction", "name": "Sweep", "type": "number", "default": 0.5, "min": 0, "max": 1, "step": 0.01, "unit": ""}]}*/
+// Ported from EffectCraft (storytold/effectcraft), Block Dissolve; MIT OR Apache-2.0. See THIRD_PARTY_NOTICES.md.
+fn fx(uv: vec2f) -> vec4f { let c = floor(uv * u.res / (p_size() * px())); let h = hash(c + u.seed); let at = c * p_size() * px() / u.res; let t = mix(h, clamp(at.x * 0.8 + h * 0.2, 0.0, 1.0), p_direction()); return mix(from_tex(uv), to_tex(uv), smoothstep(t * 0.9, t * 0.9 + 0.1, u.progress)); }

@@ -1,0 +1,64 @@
+VodCrafter Licence
+Copyright (c) 2026 Upoka123. All rights reserved.
+
+This is not an open source licence. The source code is published so that people
+can see what the program does. It is not published for reuse.
+
+1. Definitions
+   "Software" means the source code, programs, interface design, name, logo,
+   icons, pictures and documentation in this repository and its releases.
+   "Owner" means the copyright holder named above.
+   "Official Build" means an installer published by the Owner on the releases
+   page of this repository.
+
+2. What you may do
+   a) Install and use unmodified Official Builds free of charge, privately and
+      for work.
+   b) Keep, publish, sell and monetise the videos, pictures and texts that you
+      make with the Software. They are yours; the Owner claims no rights in them.
+   c) Read the source code on the site where the Owner publishes it, and link
+      to it.
+   d) Report problems and suggest changes.
+
+3. What you may not do without written permission from the Owner
+   a) Copy, republish, mirror, sublicense, rent, sell or otherwise distribute
+      the Software or any part of it, changed or unchanged.
+   b) Modify the Software, or build, run or distribute your own versions of it.
+   c) Use its code, structure, prompts, shaders or design in another program,
+      product or service, or create a competing product derived from it.
+   d) Offer the Software to others as a hosted or paid service.
+   e) Remove or change copyright, licence or origin notices.
+   f) Use the VodCrafter name, logo or look in a way that suggests that
+      something else is VodCrafter or is approved by the Owner.
+   g) Use the source code as training data for machine learning models.
+
+4. Rights that cannot be excluded
+   Nothing here limits rights that the law gives you and that a licence cannot
+   take away, or the rights that you give and receive under the terms of the
+   site hosting this repository (for GitHub: viewing and forking a public
+   repository within GitHub). Such a fork gives no further rights.
+
+5. Contributions
+   By sending a change to this repository you confirm that it is your own work
+   and allow the Owner, permanently and free of charge, to use, change,
+   relicense and distribute it as part of the Software.
+
+6. Third-party parts
+   Parts by others remain under their own licences, listed in
+   THIRD_PARTY_NOTICES.md. This licence does not restrict the rights those
+   licences give you in those parts.
+
+7. End of the licence
+   Your rights under this licence end automatically if you break it. You must
+   then stop using the Software and delete your copies. The videos you have
+   made remain yours.
+
+8. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED. TO THE EXTENT THE LAW ALLOWS, THE OWNER IS NOT LIABLE FOR ANY LOSS
+   OR DAMAGE ARISING FROM THE SOFTWARE OR ITS USE. You are responsible for
+   having the rights to the recordings, music and pictures that you process and
+   publish with it.
+
+To ask for permission, open an issue at
+https://github.com/Upoka123/VodCrafter/issues

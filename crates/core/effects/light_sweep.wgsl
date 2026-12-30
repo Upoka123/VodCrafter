@@ -1,0 +1,7 @@
+/*{"id": "light_sweep", "name": "Light sweep", "category": "Light", "type": "effect", "passes": 1, "hint": "a shine that runs over a title or picture", "params": [{"id": "period", "name": "Seconds per sweep", "type": "number", "default": 2, "min": 0.3, "max": 20, "step": 0.1, "unit": "s"}, {"id": "angle", "name": "Angle", "type": "number", "default": 20, "min": -90, "max": 90, "step": 1, "unit": "\u00b0"}, {"id": "width", "name": "Width", "type": "number", "default": 0.12, "min": 0.01, "max": 0.6, "step": 0.01, "unit": ""}, {"id": "intensity", "name": "Intensity", "type": "number", "default": 0.7, "min": 0, "max": 2, "step": 0.01, "unit": ""}, {"id": "edge", "name": "Edge light", "type": "number", "default": 1, "min": 0, "max": 3, "step": 0.01, "unit": ""}, {"id": "color", "name": "Color", "type": "color", "default": "#ffffff"}]}*/
+// Ported from EffectCraft (storytold/effectcraft), CC Light Sweep; MIT OR Apache-2.0. See THIRD_PARTY_NOTICES.md.
+fn fx(uv: vec2f) -> vec4f {
+  let o = src(uv); let l = layer_uv(uv); let t = fract(u.time / p_period()) * 2.0 - 0.5; let d = abs(rot((l - vec2f(t, 0.5)) * vec2f(length(u.m1.xy) / length(u.m0.xy), 1.0), -p_angle()).x);
+  let k = smoothstep(p_width(), 0.0, d); let s = 1.0 / u.res; let g = vec2f(luma(src(uv + vec2f(s.x, 0.0)).rgb) - luma(src(uv - vec2f(s.x, 0.0)).rgb), luma(src(uv + vec2f(0.0, s.y)).rgb) - luma(src(uv - vec2f(0.0, s.y)).rgb));
+  return vec4f(min(o.rgb + p_color().rgb * k * (p_intensity() + p_edge() * min(length(g) * 2.0, 1.0)) * o.a, vec3f(o.a)), o.a);
+}

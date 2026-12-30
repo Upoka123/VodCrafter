@@ -1,0 +1,336 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource-variable/bricolage-grotesque";
+
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+:root {
+  --bg: #17191b;
+  --panel: #1e2123;
+  --raised: #282c2f;
+  --hover: #313639;
+  --line: #33383b;
+  --line-strong: #4a5155;
+  --text: #eceeed;
+  --muted: #a9b0b1;
+  --faint: #838c8e;
+  --mark: #f4c93b;
+  --mark-hover: #ffd955;
+  --mark-ink: #221b02;
+  --mark-soft: #f4c93b24;
+  --mark-text: #f4c93b;
+  --danger: #f2796c;
+  --danger-soft: #f2796c1f;
+  --ok: #74c69a;
+  --ok-soft: #74c69a1f;
+  --video: #38546b;
+  --video-ink: #d5e6f3;
+  --audio: #2f5b4b;
+  --audio-ink: #a9dcc5;
+  --textclip: #64496a;
+  --textclip-ink: #f0dcf4;
+  --shape: #6b4f36;
+  --shadow: 0 12px 40px #0009, 0 2px 8px #0006;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #eceeee;
+  --panel: #f8f9f9;
+  --raised: #ffffff;
+  --hover: #e3e7e7;
+  --line: #d3d9d9;
+  --line-strong: #a7b0b1;
+  --text: #1b1f20;
+  --muted: #4f595b;
+  --faint: #5c676a;
+  --mark: #f2c22b;
+  --mark-hover: #e7b41a;
+  --mark-ink: #221b02;
+  --mark-soft: #f2c22b40;
+  --mark-text: #7a5a00;
+  --danger: #b93a2d;
+  --danger-soft: #b93a2d17;
+  --ok: #25714c;
+  --ok-soft: #25714c17;
+  --video: #a9c5da;
+  --video-ink: #17303f;
+  --audio: #a9d3c0;
+  --audio-ink: #14402f;
+  --textclip: #dcc2e1;
+  --textclip-ink: #432649;
+  --shape: #e2c7ad;
+  --shadow: 0 12px 40px #1b1f2030, 0 2px 8px #1b1f201c;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-black: #000;
+  --color-white: #fff;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-mark: var(--mark);
+  --color-mark-hover: var(--mark-hover);
+  --color-mark-ink: var(--mark-ink);
+  --color-mark-soft: var(--mark-soft);
+  --color-mark-text: var(--mark-text);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-video: var(--video);
+  --color-video-ink: var(--video-ink);
+  --color-audio: var(--audio);
+  --color-audio-ink: var(--audio-ink);
+  --color-textclip: var(--textclip);
+  --color-textclip-ink: var(--textclip-ink);
+  --color-shape: var(--shape);
+  --font-sans: "Hanken Grotesk Variable", "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Hanken Grotesk Variable", sans-serif;
+  --text-xs: 11.5px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 21px;
+  --text-lg: 17px;
+  --text-lg--line-height: 24px;
+  --text-xl: 22px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 30px;
+  --text-2xl--line-height: 35px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 9px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 400 13px/18px var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  select,
+  [role="button"] {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--mark);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: var(--mark);
+    color: var(--mark-ink);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  input::-webkit-inner-spin-button {
+    appearance: none;
+  }
+}
+
+.selectable {
+  user-select: text;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+/* Motion. Things arrive from where they belong, once, and get out of the way quickly. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(32px) scale(0.96);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes develop {
+  from {
+    opacity: 0;
+    filter: blur(8px) saturate(0.4);
+    transform: scale(1.035);
+  }
+}
+@keyframes record {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes thread {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes glint {
+  from {
+    transform: translateX(-100%);
+  }
+  60%,
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes stamp {
+  0% {
+    opacity: 0;
+    transform: rotate(-24deg) scale(0.5);
+  }
+  60% {
+    transform: rotate(5deg) scale(1.08);
+  }
+}
+.appear {
+  animation: appear 0.24s var(--ease-out);
+}
+/* A screen: the title first, then its parts one after another. */
+.screen header {
+  animation: rise 0.34s var(--ease-out) backwards;
+}
+.screen header ~ * {
+  animation: rise 0.42s var(--ease-out) 60ms backwards;
+}
+.screen header ~ :nth-child(3) {
+  animation-delay: 110ms;
+}
+.screen header ~ :nth-child(n + 4) {
+  animation-delay: 160ms;
+}
+.stagger > * {
+  animation: rise 0.4s var(--ease-out) backwards;
+  animation-delay: calc(80ms + min(var(--i, 0), 12) * 32ms);
+}
+.stagger > :nth-child(2) { --i: 1; }
+.stagger > :nth-child(3) { --i: 2; }
+.stagger > :nth-child(4) { --i: 3; }
+.stagger > :nth-child(5) { --i: 4; }
+.stagger > :nth-child(6) { --i: 5; }
+.stagger > :nth-child(7) { --i: 6; }
+.stagger > :nth-child(8) { --i: 7; }
+.stagger > :nth-child(9) { --i: 8; }
+.stagger > :nth-child(10) { --i: 9; }
+.stagger > :nth-child(n + 11) { --i: 10; }
+.dialog:focus-visible {
+  outline: none;
+}
+.dialog {
+  animation: dialog-in 0.28s var(--ease-out);
+}
+.dialog::backdrop {
+  animation: fade 0.22s ease-out;
+}
+.dialog-ghost {
+  animation: dialog-out 0.15s ease-in forwards;
+}
+.toast {
+  animation: toast-in 0.36s cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+.toast-ghost {
+  animation: toast-out 0.16s ease-in forwards;
+}
+.menu {
+  animation: menu-in 0.14s var(--ease-out);
+  transform-origin: top left;
+}
+/* A new cover or picture develops like a print. */
+.crossfade {
+  animation: develop 0.45s var(--ease-out);
+}
+/* The recording writes itself onto its tape from left to right. */
+.tape-bar {
+  transform-origin: bottom;
+  animation: record 0.5s cubic-bezier(0.2, 1.15, 0.35, 1) backwards;
+}
+.tape-mark {
+  transform-origin: left;
+  animation: thread 0.5s var(--ease-out) backwards;
+}
+.working {
+  position: relative;
+  overflow: hidden;
+}
+.working::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #fff8, transparent);
+  animation: glint 2.2s ease-in-out infinite;
+}
+.logo-in {
+  animation: stamp 0.55s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

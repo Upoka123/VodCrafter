@@ -1,0 +1,2 @@
+/*{"id": "flash", "name": "Flash", "category": "Color", "type": "effect", "passes": 1, "hint": "Keyframe Amount for a flash hit", "params": [{"id": "color", "name": "Color", "type": "color", "default": "#ffffff"}, {"id": "amount", "name": "Amount", "type": "number", "default": 0.6, "min": 0, "max": 1, "step": 0.01, "unit": ""}]}*/
+fn fx(uv: vec2f) -> vec4f { let s = src(uv); return vec4f(mix(s.rgb, p_color().rgb * s.a, p_amount()), s.a); }
