@@ -120,6 +120,23 @@ fn quietest(level: &[f32], from: Us, ideal: Us) -> Option<(Us, bool)> {
     Some((at(best), soft[best] > -38.0))
 }
 
+/// Middle of the closest real pause, for places where nothing near the wanted cut is quiet.
+fn pause(level: &[f32], from: Us, ideal: Us) -> Option<Us> {
+    let mut best: Option<Us> = None;
+    let mut i = 0;
+    while i < level.len() {
+        let n = level[i..].iter().take_while(|l| **l < -38.0).count();
+        if n as Us * HOP >= ROOM {
+            let mid = from + (i as Us + n as Us / 2) * HOP;
+            if best.is_none_or(|b| (mid - ideal).abs() < (b - ideal).abs()) {
+                best = Some(mid);
+            }
+        }
+        i += n.max(1);
+    }
+    best
+}
+
 const W: usize = 48;
 const H: usize = 27;
 
@@ -215,7 +232,20 @@ pub fn polish(app: &App, m: &Media, utts: &[Utt], p: &mut [Piece], cancelled: &(
                 (i, false, p[i].b - 60 * MS, (p[i].b + 900 * MS).min((hi + p[i].b) / 2).min(after + 50 * MS), p[i].b + 160 * MS)
             }
         }).filter(|e| e.3 > e.2).collect();
-        let found = spread(&ends, |e| if cancelled() { None } else { levels(app, m, e.2, e.3).ok().and_then(|l| quietest(&l, e.2, e.4)) });
+        let found = spread(&ends, |e| if cancelled() { None } else { {
+            let near = levels(app, m, e.2, e.3).ok().and_then(|l| quietest(&l, e.2, e.4));
+            if !near.is_some_and(|n| n.1) {
+                return near;
+            }
+            let (lo, hi) = room(p, e.0, m.duration);
+            // Never more than a third of the piece, and only half of what lies between two pieces.
+            let inside = (p[e.0].b - p[e.0].a) / 3;
+            let (from, to) = if e.1 { ((e.4 - REACH).max((lo + p[e.0].a) / 2), e.4 + REACH.min(inside)) } else { (e.4 - REACH.min(inside), (e.4 + REACH).min((hi + p[e.0].b) / 2)) };
+            if to <= from {
+                return near;
+            }
+            levels(app, m, from, to).ok().and_then(|l| pause(&l, from, e.4)).map(|t| (t, false)).or(near)
+        } });
         if cancelled() {
             return Err(Error::Cancelled);
         }
@@ -245,27 +275,49 @@ pub fn polish(app: &App, m: &Media, utts: &[Utt], p: &mut [Piece], cancelled: &(
     if cancelled() {
         return Err(Error::Cancelled);
     }
+    // Sound that goes on across the change of shot: stay until the next pause, so that the other
+    // shot is seen properly instead of for a few frames.
+    let stay = |p: &[Piece], i: usize, start: bool| -> Option<Us> {
+        let (lo, hi) = room(p, i, m.duration);
+        let (from, to) = if start { ((p[i].a - REACH).max((lo + p[i].a) / 2), p[i].a - SEC / 2) } else { (p[i].b + SEC / 2, (p[i].b + REACH).min((hi + p[i].b) / 2)) };
+        if to - from < ROOM {
+            return None;
+        }
+        pause(&levels(app, m, from, to).ok()?, from, if start { to } else { from })
+    };
     let mut edge: Vec<(Option<&Vec<u8>>, Option<&Vec<u8>>)> = vec![(None, None); n];
     for ((i, start), v) in ends.iter().copied().zip(&seen) {
         let cut = hard_cut(v);
         if start {
             let to = cut.map(|k| p[i].a + k as Us * 40 * MS + 20 * MS);
-            let spoken = |t: Us| words.iter().any(|w| w.0 < t - 40 * MS && w.1 > p[i].a);
+            let spoken = |t: Us| words.iter().any(|w| w.0 < t + 60 * MS && w.1 > p[i].a);
             let k = match to {
                 Some(t) if !spoken(t) && p[i].b - t > SEC / 2 => {
                     p[i].a = t;
                     cut.unwrap_or(0)
+                }
+                Some(_) => {
+                    if let Some(t) = stay(p, i, true) {
+                        p[i].a = t;
+                    }
+                    0
                 }
                 _ => 0,
             };
             edge[i].0 = v.get(k);
         } else {
             let to = cut.map(|k| p[i].b - LOOK + k as Us * 40 * MS - 60 * MS);
-            let spoken = |t: Us| words.iter().any(|w| w.1 > t + 40 * MS && w.0 < p[i].b);
+            let spoken = |t: Us| words.iter().any(|w| w.1 > t - 60 * MS && w.0 < p[i].b);
             edge[i].1 = match to {
                 Some(t) if !spoken(t) && t - p[i].a > SEC / 2 => {
                     p[i].b = t;
                     v.get(cut.unwrap_or(1) - 1)
+                }
+                Some(_) => {
+                    if let Some(t) = stay(p, i, false) {
+                        p[i].b = t;
+                    }
+                    v.last()
                 }
                 _ => v.last(),
             };
@@ -311,6 +363,13 @@ mod tests {
         let (t, loud) = quietest(&l, 0, 200 * MS).unwrap();
         assert!((300 * MS..400 * MS).contains(&t) && !loud);
         assert!(quietest(&[-20.0; 40], 0, 100 * MS).unwrap().1);
+        // Gaps inside words are too short; of two pauses the closer one counts.
+        let mut l = vec![-20.0f32; 300];
+        l[95..100].fill(-60.0);
+        l[20..40].fill(-60.0);
+        l[200..220].fill(-60.0);
+        assert_eq!(pause(&l, 0, SEC), Some(300 * MS));
+        assert_eq!(pause(&[-20.0; 50], 0, 0), None);
     }
 
     #[test]
