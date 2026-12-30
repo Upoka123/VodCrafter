@@ -55,7 +55,8 @@ export function TextInput({ value, commit, live, className, ...p }: Omit<InputHT
       }}
       onBlur={done}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
+        // In a form Enter sends it, which needs the focus to stay here.
+        if (e.key === "Enter" && !live) e.currentTarget.blur();
         if (e.key === "Escape" && !live) {
           set(value);
           requestAnimationFrame(() => (e.target as HTMLInputElement).blur());

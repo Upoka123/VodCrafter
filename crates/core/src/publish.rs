@@ -376,7 +376,7 @@ fn request<'a>(app: &App, p: &Project, f: Option<&Folder>, concept: Option<&plan
             t += "Its fixed links are added below your description automatically; do not write links.\n";
         }
         t += "</channel>\n";
-        let covers = f.media.iter().filter_map(|m| Some(PathBuf::from(media::get(app, m).ok()?.page?["cover"].as_str()?))).chain(d.covers.iter().chain(d.samples.iter().map(|s| &s.cover)).map(PathBuf::from));
+        let covers = f.media.iter().filter_map(|m| Some(PathBuf::from(media::get(app, m).ok()?.page?["cover"].as_str()?))).chain(d.covers.iter().chain(d.samples.iter().filter(|s| !s.auto).map(|s| &s.cover)).map(PathBuf::from));
         images.extend(covers.filter(|c| c.is_file()).take(4).map(|c| ("A cover of this channel, as an example of the look:".to_string(), c)));
     }
     let script = tools::script(app, &p.timeline, 0, Us::MAX)?;

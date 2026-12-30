@@ -4,6 +4,7 @@ import { rpc, url, useQuery } from "../lib/api";
 import { cx, length } from "../lib/format";
 import { activeJobs, attempt, confirm, go, IMAGE, importFiles, pickFiles, toast, useApp, VIDEO } from "../lib/store";
 import type { Folder, Media, Sample, StyleProfile } from "../lib/types";
+import { useYouTube } from "./Channel";
 import { JobLine, Page, Section, Thumb } from "../ui/common";
 import { Button, ColorInput, Dialog, Empty, Failure, Field, IconButton, Select, Switch, Tabs, TextArea, TextInput } from "../ui/kit";
 
@@ -106,30 +107,104 @@ function Guide({ f, k, label, hint, rows = 4 }: { f: Folder; k: "title_guide" | 
 
 const relearn = (f: Folder) => attempt(rpc("folders.learn", { id: f.id }));
 
-/** Reads the newest titles, descriptions and covers of a channel. */
+interface Channel {
+  name: string;
+  handle: string;
+  url: string;
+  subscribers: number | null;
+}
+
+const short = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
+/** The name of a channel is enough: its titles, descriptions and covers are read from YouTube. */
 function ChannelLink({ f }: { f: Folder }) {
-  const [link, set] = useState(f.channel);
-  const study = async () => {
-    const channel = link.trim();
-    if ((await attempt(rpc("folders.update", { id: f.id, patch: { channel } }))) && channel) await relearn(f);
+  const [text, set] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<Channel[] | null>(null);
+  const yt = useYouTube();
+  const own = (yt.data?.accounts ?? []).filter((a) => a.channel && !f.channel.includes(a.channel));
+  const use = async (channel: string) => {
+    setBusy(true);
+    const ok = await attempt(rpc("folders.update", { id: f.id, patch: { channel } }));
+    setBusy(false);
+    if (!ok) return;
+    set("");
+    setFound(null);
+    if (channel) await relearn(f);
+  };
+  const search = async () => {
+    const t = text.trim();
+    // A link or an @handle means exactly one channel; a name may belong to several.
+    if (t.startsWith("@") || /^(https?:\/\/|www\.|youtube\.com)/i.test(t)) return use(t);
+    setBusy(true);
+    const list = await attempt(rpc<Channel[]>("folders.channels", { name: t }));
+    setBusy(false);
+    if (list) setFound(list);
   };
   return (
-    <form
-      className="flex items-end gap-2 rounded-lg border border-line bg-panel p-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void study();
-      }}
-    >
-      <div className="min-w-0 flex-1">
-        <Field label="Learn from a YouTube channel">
-          <TextInput value={link} live={set} placeholder="https://www.youtube.com/@channel" />
-        </Field>
-      </div>
-      <Button type="submit" kind="primary" icon={Wand} disabled={!link.trim() && !f.channel}>
-        {link.trim() || !f.channel ? "Learn" : "Stop using it"}
-      </Button>
-    </form>
+    <div className="mb-4 rounded-lg border border-line bg-panel p-4">
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) void search();
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <Field label="Learn from a YouTube channel">
+            <TextInput value={text} live={(t) => (set(t), setFound(null))} placeholder="Name of the channel, @handle or link" />
+          </Field>
+        </div>
+        <Button type="submit" kind="primary" icon={Wand} busy={busy} disabled={!text.trim()}>
+          Learn
+        </Button>
+      </form>
+      {found && (
+        <ul className="stagger mt-3 divide-y divide-line border-t border-line">
+          {!found.length && <li className="py-2.5 text-sm text-muted">No channel with this name. Try its @handle or link.</li>}
+          {found.map((c) => (
+            <li key={c.url} className="flex items-center gap-4 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-base font-medium">{c.name}</div>
+                <div className="truncate text-sm text-muted">
+                  {c.handle}
+                  {c.subscribers !== null && ` · ${short(c.subscribers)} subscribers`}
+                </div>
+              </div>
+              <Button busy={busy} onClick={() => void use(c.url)}>
+                Learn from this
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {f.channel ? (
+        <div className="mt-3 flex items-center gap-3 text-sm text-muted">
+          <span className="min-w-0 truncate">
+            Learned from {f.channel.replace(/^https:\/\/(www\.)?/, "")}
+            {f.titles.length > 0 && `: ${f.titles.length} titles, ${f.samples.filter((s) => s.auto).length} descriptions, ${f.covers.filter((c) => c.includes("chan_")).length} covers`}
+          </span>
+          <button type="button" className="shrink-0 text-mark-text hover:underline" onClick={() => void relearn(f)}>
+            Read again
+          </button>
+          <button type="button" className="shrink-0 hover:text-text hover:underline" onClick={() => void use("")}>
+            Stop using it
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-faint">Its titles, descriptions and covers are read by themselves. No video is downloaded, and nothing changes about the editing.</p>
+      )}
+      {own.length > 0 && !found && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
+          Your channels:
+          {own.map((a) => (
+            <Button key={a.id} className="h-7 px-2" onClick={() => void use(`https://www.youtube.com/channel/${a.channel}`)}>
+              {a.name}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -213,7 +288,7 @@ function CoverExamples({ f }: { f: Folder }) {
     const paths = await pickFiles("Add example covers", IMAGE);
     if (paths.length && (await attempt(rpc("folders.covers", { id: f.id, paths })))) void relearn(f);
   };
-  const read = f.samples.filter((s) => s.cover);
+  const read = f.samples.filter((s) => s.cover && !s.auto);
   return (
     <>
       <div className="flex items-center gap-4 rounded-lg border border-line bg-panel p-4">
@@ -279,7 +354,7 @@ function ChannelStyle() {
       <p className="mb-4 max-w-[68ch] text-base text-muted">Show VodCrafter which titles, descriptions and covers suit your channel, and it makes new ones the same way. This changes nothing about how videos are cut. A folder can have its own.</p>
       <ChannelLink f={f} />
       {job && <JobLine job={job} />}
-      <Tabs label="Examples" className="mt-6 mb-5" value={tab} onChange={setTab} items={[["text", "Titles and descriptions", f.samples.length], ["covers", "Covers", f.covers.length + f.samples.filter((s) => s.cover).length]]} />
+      <Tabs label="Examples" className="mt-2 mb-5" value={tab} onChange={setTab} items={[["text", "Titles and descriptions", f.samples.length], ["covers", "Covers", f.covers.length + f.samples.filter((s) => s.cover && !s.auto).length]]} />
       {tab === "text" ? <TextExamples f={f} /> : <CoverExamples f={f} />}
     </>
   );
@@ -306,7 +381,7 @@ function FolderDetail({ f, children }: { f: Folder; children: React.ReactNode })
         <IconButton icon={Trash2} label="Delete folder" className="h-8 w-8" onClick={() => void remove()} />
       </div>
       {job && <JobLine job={job} />}
-      <Tabs label="Examples" className="mb-5" value={tab} onChange={setTab} items={[["videos", "Videos", f.media.length], ["text", "Titles and descriptions", f.samples.length], ["covers", "Covers", f.covers.length + f.samples.filter((s) => s.cover).length]]} />
+      <Tabs label="Examples" className="mb-5" value={tab} onChange={setTab} items={[["videos", "Videos", f.media.length], ["text", "Titles and descriptions", f.samples.length], ["covers", "Covers", f.covers.length + f.samples.filter((s) => s.cover && !s.auto).length]]} />
       {tab === "videos" && (
         <>
           <AddVideos folder={f.id} />
@@ -328,6 +403,7 @@ function FolderDetail({ f, children }: { f: Folder; children: React.ReactNode })
       {tab !== "videos" && (
         <>
           <p className="mb-4 max-w-[68ch] text-sm text-muted">Only for videos of this folder. What is empty here comes from Titles and covers of the whole channel. Titles, descriptions and covers of the folder's videos count as well.</p>
+          <ChannelLink f={f} />
           {tab === "text" ? <TextExamples f={f} /> : <CoverExamples f={f} />}
         </>
       )}

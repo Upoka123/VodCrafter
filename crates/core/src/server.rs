@@ -284,6 +284,7 @@ pub fn dispatch(app: &App, method: &str, p: Json) -> Result<Json> {
         "styles.combine" => v(&style::combine(app, &arg::<Vec<(String, f64)>>(&p, "parts")?, s("name"))?),
 
         "folders.list" => v(&folders::list(app)?),
+        "folders.channels" => v(&folders::find_channels(app, s("name"))?),
         "folders.get" => v(&folders::get(app, id)?),
         "folders.create" => v(&folders::create(app, s("name"), s("about"))?),
         "folders.update" => v(&folders::update(app, id, p["name"].as_str(), &p["patch"])?),

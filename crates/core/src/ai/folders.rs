@@ -159,16 +159,26 @@ pub fn update(app: &App, id: &str, name: Option<&str>, patch: &Json) -> Result<F
         }
         crate::timeline::ops::merge(&mut v[k.as_str()], x);
     }
-    for s in patch["samples"].as_array().into_iter().flatten() {
-        if let Some(u) = s["url"].as_str().filter(|u| !u.is_empty()) {
-            media::check_url(u)?;
+    v["own"] = json!(own);
+    let mut d: Data = serde_json::from_value(v).map_err(|e| Error::Invalid(format!("invalid folder: {e}")))?;
+    // Pictures are shown to the language model, so a patch can only take examples out. New ones come
+    // through add_covers, which makes a copy, or from the page of a video.
+    d.covers.retain(|c| f.data.covers.contains(c));
+    for s in &mut d.samples {
+        if !s.url.is_empty() {
+            media::check_url(&s.url)?;
+        }
+        if !f.data.samples.iter().any(|o| o.cover == s.cover) {
+            s.cover.clear();
         }
     }
-    if patch["channel"].as_str().is_some_and(|c| !c.is_empty()) {
-        media::check_url(patch["channel"].as_str().unwrap_or(""))?;
+    if d.channel != f.data.channel {
+        d.channel = channel_url(app, &d.channel)?;
+        // What came from the previous channel goes with it.
+        d.titles.clear();
+        d.covers.retain(|c| !c.contains("chan_"));
+        d.samples.retain(|s| !s.auto);
     }
-    v["own"] = json!(own);
-    let d: Data = serde_json::from_value(v).map_err(|e| Error::Invalid(format!("invalid folder: {e}")))?;
     save(app, id, name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&f.name), &d)?;
     get(app, id)
 }
@@ -202,10 +212,61 @@ pub fn assign(app: &App, media: &str, folder: &str) -> Result<()> {
     app.db.exec("UPDATE media SET folder_id=?2 WHERE id=?1", (media, Some(folder).filter(|f| !f.is_empty())))?;
     app.db.notify("media", media);
     app.db.notify("folder", folder);
-    if !folder.is_empty() && super::worker::python(app).is_ok() {
-        learn(app, folder)?;
+    if super::worker::python(app).is_ok() {
+        // The folder the video came from is learned again without it.
+        let before = m.folder_id.filter(|b| b != folder && get(app, b).is_ok_and(|f| !f.media.is_empty()));
+        if let Some(b) = before {
+            learn(app, &b)?;
+        }
+        if !folder.is_empty() {
+            learn(app, folder)?;
+        }
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Channel {
+    pub name: String,
+    pub handle: String,
+    pub url: String,
+    pub subscribers: Option<f64>,
+}
+
+/// Channels on YouTube with this name, the best match first.
+pub fn find_channels(app: &App, name: &str) -> Result<Vec<Channel>> {
+    let q: String = name.trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    if q.is_empty() {
+        return Err(Error::invalid("enter the name of a channel"));
+    }
+    // The last parameter limits the search to channels.
+    let v = media::listing(app, &format!("https://www.youtube.com/results?search_query={q}&sp=EgIQAg%3D%3D"), 6)?;
+    let t = |v: &Json, k: &str| v[k].as_str().unwrap_or("").to_string();
+    Ok(v.iter()
+        .filter(|v| t(v, "url").starts_with("https://www.youtube.com/"))
+        .map(|v| Channel { name: t(v, "title"), handle: t(v, "uploader_id"), url: t(v, "url"), subscribers: v["channel_follower_count"].as_f64() })
+        .collect())
+}
+
+/// A link, an @handle or the plain name of a channel as an address.
+fn channel_url(app: &App, text: &str) -> Result<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    let bare = t.trim_start_matches("https://").trim_start_matches("http://");
+    if bare.starts_with("youtube.com/") || bare.starts_with("www.youtube.com/") || bare.starts_with("m.youtube.com/") {
+        let u = format!("https://{bare}");
+        media::check_url(&u)?;
+        return Ok(u);
+    }
+    if t.contains("://") {
+        return Err(Error::invalid("enter a YouTube channel: its name, @handle or link"));
+    }
+    if let Some(h) = t.strip_prefix('@').filter(|h| !h.is_empty() && !h.contains(|c: char| c.is_whitespace() || "/?#".contains(c))) {
+        return Ok(format!("https://www.youtube.com/@{h}"));
+    }
+    find_channels(app, t)?.into_iter().next().map(|c| c.url).ok_or_else(|| Error::NotFound(format!("YouTube channel “{t}”")))
 }
 
 /// Copies pictures into the folder as examples of good covers.
@@ -213,16 +274,21 @@ pub fn add_covers(app: &App, id: &str, paths: &[String]) -> Result<Folder> {
     let mut f = get(app, id)?;
     for p in paths {
         let out = app.paths.covers().join(format!("ref_{}.jpg", new_id()));
-        picture(app, p, &out)?;
+        let p = std::path::absolute(p)?;
+        // Network and device paths would make FFmpeg contact another computer.
+        if p.to_string_lossy().starts_with(r"\\") || !p.is_file() {
+            return Err(Error::NotFound(format!("picture {}", p.display())));
+        }
+        picture(app, &p.to_string_lossy(), "file", &out)?;
         f.data.covers.push(out.to_string_lossy().into());
     }
     save(app, id, &f.name, &f.data)?;
     get(app, id)
 }
 
-/// Any picture file or address as a JPEG of cover size.
-fn picture(app: &App, from: &str, out: &std::path::Path) -> Result<()> {
-    let o = app.ff()?.cmd().args(["-i", from, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y"]).arg(out).output()?;
+/// A picture as a JPEG of cover size. `via` are the protocols FFmpeg may use for it.
+fn picture(app: &App, from: &str, via: &str, out: &std::path::Path) -> Result<()> {
+    let o = app.ff()?.cmd().args(["-protocol_whitelist", via, "-i", from, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y"]).arg(out).output()?;
     if out.is_file() { Ok(()) } else { Err(Error::Ffmpeg(crate::ff::last_line(&o.stderr))) }
 }
 
@@ -251,11 +317,23 @@ fn average(all: &[Json]) -> Json {
 fn study_channel(ctx: &Ctx, d: &mut Data) -> Result<()> {
     let app = &ctx.app;
     ctx.progress(0.72, "Looking at the channel's titles and covers");
-    let mut url = d.channel.trim_end_matches('/').to_string();
-    if url.contains("youtube.com/") && !url.contains("/playlist") && !url.contains("/videos") && !url.contains("/streams") {
-        url += "/videos";
+    let url = d.channel.trim_end_matches('/').to_string();
+    let mut items = vec![];
+    if url.contains("/playlist") || ["/videos", "/streams", "/shorts"].iter().any(|t| url.ends_with(t)) {
+        items = media::listing(app, &url, 30)?;
+    } else {
+        // Some channels only have streams or Shorts.
+        for tab in ["/videos", "/streams", "/shorts"] {
+            match media::listing(app, &format!("{url}{tab}"), 30) {
+                Ok(v) if !v.is_empty() => {
+                    items = v;
+                    break;
+                }
+                Err(e) if tab == "/shorts" => return Err(e),
+                _ => {}
+            }
+        }
     }
-    let items = media::listing(app, &url, 24)?;
     let views = |v: &Json| v["view_count"].as_f64().map_or(String::new(), |n| format!(" ({n:.0} views)"));
     d.titles = items.iter().filter_map(|v| Some(format!("{}{}", v["title"].as_str()?, views(v)))).collect();
     let mut top: Vec<&Json> = items.iter().collect();
@@ -263,12 +341,13 @@ fn study_channel(ctx: &Ctx, d: &mut Data) -> Result<()> {
     d.covers.retain(|c| !c.contains("chan_"));
     d.samples.retain(|s| !s.auto);
     // The list has no descriptions, so the pages of the most watched videos are read as well.
-    d.samples.extend(top.iter().filter_map(|v| v["url"].as_str().or(v["webpage_url"].as_str())).filter(|u| media::check_url(u).is_ok()).take(4).map(|u| Sample { url: u.into(), auto: true, ..Default::default() }));
-    for v in top.into_iter().take(6) {
+    d.samples.extend(top.iter().filter_map(|v| v["url"].as_str().or(v["webpage_url"].as_str())).filter(|u| media::check_url(u).is_ok()).take(6).map(|u| Sample { url: u.into(), auto: true, ..Default::default() }));
+    for v in top.into_iter().take(10) {
         ctx.check()?;
         let Some(id) = v["id"].as_str().filter(|i| i.len() == 11 && i.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))) else { continue };
         let out = app.paths.covers().join(format!("chan_{id}.jpg"));
-        if out.is_file() || picture(app, &format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"), &out).is_ok() {
+        // The large picture does not exist for every video.
+        if out.is_file() || ["maxresdefault", "mqdefault"].iter().any(|n| picture(app, &format!("https://i.ytimg.com/vi/{id}/{n}.jpg"), "https,tls,tcp", &out).is_ok()) {
             d.covers.push(out.to_string_lossy().into());
         }
     }
@@ -348,6 +427,10 @@ fn learn_once(ctx: &Ctx, id: &str) -> Result<Vec<String>> {
         if let Err(e) = study_channel(ctx, &mut f.data) {
             if matches!(e, Error::Cancelled) {
                 return Err(e);
+            }
+            // Without other examples there is nothing to learn, so this is the answer the user needs.
+            if f.media.is_empty() && f.data.covers.is_empty() && f.data.samples.is_empty() {
+                return Err(Error::Invalid(format!("the channel could not be read: {e}")));
             }
             tracing::warn!("channel of folder {}: {e}", f.name);
         }
@@ -448,7 +531,7 @@ fn describe(ctx: &Ctx, f: &Folder, all: &[Media], found: &[Profile]) -> Result<J
     if !f.data.titles.is_empty() {
         text += &format!("\nOther titles of the channel, newest first:\n{}\n", f.data.titles.join("\n"));
     }
-    images.extend(f.data.covers.iter().chain(f.data.samples.iter().map(|s| &s.cover)).map(std::path::PathBuf::from).filter(|c| c.is_file()).map(|c| ("Another cover of this kind:".to_string(), c)));
+    images.extend(f.data.covers.iter().chain(f.data.samples.iter().filter(|s| !s.auto).map(|s| &s.cover)).map(std::path::PathBuf::from).filter(|c| c.is_file()).map(|c| ("Another cover of this kind:".to_string(), c)));
     images.truncate(12);
     let fonts = ["Arial Black", "Impact", "Segoe UI", "Bahnschrift", "Verdana", "Georgia", "Comic Sans MS"];
     let (s, b) = (json!({"type": "string"}), json!({"type": "boolean"}));

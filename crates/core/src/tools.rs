@@ -339,7 +339,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "folders",
-        description: "Reference folders: one kind of video of a channel (IRL, games, reactions) with all its examples. A folder learns pacing and storytelling plus how titles, descriptions and covers are made; use it anywhere as style folder:ID. list. get. create (name, about). update (folder, patch: about, title_guide, description_guide, footer, cover_guide, look, channel = YouTube link to study, samples = [{title, description} or {url}] to learn titles and descriptions from without the video). Folder id \"channel\" holds titles, descriptions and covers for all videos. assign (media, folder; none = take out). add_covers (folder, paths). learn (folder) -> job; happens by itself after assign.",
+        description: "Reference folders: one kind of video of a channel (IRL, games, reactions) with all its examples. A folder learns pacing and storytelling plus how titles, descriptions and covers are made; use it anywhere as style folder:ID. list. get. create (name, about). update (folder, patch: about, title_guide, description_guide, footer, cover_guide, look, channel = name, @handle or link of a YouTube channel whose titles, descriptions and covers are read and learned (then call learn), samples = [{title, description} or {url}] to learn titles and descriptions from without the video). Folder id \"channel\" holds titles, descriptions and covers for all videos. assign (media, folder; none = take out). add_covers (folder, paths). learn (folder) -> job; happens by itself after assign.",
         schema: || {
             schema(
                 json!({"action": one_of(&["list", "get", "create", "update", "assign", "add_covers", "learn"]), "folder": s(""), "media": s(""), "name": s(""), "about": s("What belongs into it"), "patch": {"type": "object"}, "paths": list_of(s(""), "")}),
@@ -630,6 +630,8 @@ pub const TOOLS: &[Tool] = &[
                 jobs::cancel(app, a.need("job")?)?;
                 done()
             }
+            // An upload needs the user's approval each time, which "publish" asks for.
+            "retry" if jobs::get(app, a.need("job")?)?.kind == "upload" => Err(Error::Conflict("an upload is started again with the publish tool or in the app".into())),
             "retry" => started(jobs::retry(app, a.need("job")?)?),
             _ => {
                 let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(a.v["seconds"].as_f64().unwrap_or(45.0).clamp(0.0, 50.0));

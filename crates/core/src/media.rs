@@ -163,7 +163,11 @@ pub fn remove(app: &App, id: &str, delete_download: bool) -> Result<()> {
 /// Points an entry at a moved file after checking that it is the same recording.
 pub fn relink(app: &App, id: &str, path: &Path) -> Result<Media> {
     let m = get(app, id)?;
-    let probe = app.ff()?.probe(path)?;
+    let path = std::path::absolute(path)?;
+    if !path.is_file() {
+        return Err(Error::NotFound(format!("file {}", path.display())));
+    }
+    let probe = app.ff()?.probe(&path)?;
     if (probe.duration - m.duration).abs() > SEC {
         return Err(Error::Conflict(format!("this file is {:.1}s long, the original was {:.1}s", to_secs(probe.duration), to_secs(m.duration))));
     }
@@ -327,15 +331,38 @@ fn utc(t: i64) -> String {
     format!("{:04}-{m:02}-{:02} {:02}.{:02}", yoe + era * 400 + i64::from(m <= 2), doy - (153 * mp + 2) / 5 + 1, sec / 3600, sec / 60 % 60)
 }
 
+fn public(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(i) => !(i.is_private() || i.is_loopback() || i.is_link_local() || i.is_unspecified() || i.is_broadcast() || i.is_multicast() || (i.octets()[0] == 100 && i.octets()[1] & 0xc0 == 64)),
+        std::net::IpAddr::V6(i) => match i.to_ipv4_mapped() {
+            Some(v4) => public(v4.into()),
+            None => !(i.is_loopback() || i.is_unspecified() || i.is_multicast() || i.segments()[0] & 0xfe00 == 0xfc00 || i.segments()[0] & 0xffc0 == 0xfe80),
+        },
+    }
+}
+
+/// `check_url`, and the name must not lead to this computer or the home network.
+fn check_public(url: &str) -> Result<()> {
+    check_url(url)?;
+    let host = url[8..].split(['/', '?', '#']).next().unwrap_or("");
+    let mut all = std::net::ToSocketAddrs::to_socket_addrs(&(host, 443)).map_err(|e| Error::Invalid(format!("{host} cannot be reached: {e}")))?;
+    if all.all(|a| public(a.ip())) { Ok(()) } else { Err(Error::invalid("this address leads into a private network")) }
+}
+
 /// Title and file name template for links straight to a playlist.
 fn direct_name(ctx: &Ctx, url: &str) -> Result<Option<(String, String)>> {
     let path = url.split(['?', '#']).next().unwrap_or("");
     if !path.to_lowercase().ends_with(".m3u8") {
         return Ok(None);
     }
+    // Every address a redirect leads to has to pass the same check.
+    let web = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::custom(|a| if a.previous().len() < 5 && check_public(a.url().as_str()).is_ok() { a.follow() } else { a.stop() }))
+        .build()
+        .unwrap_or_default();
     let text = ctx
         .app
-        .block_on(async { reqwest::Client::new().get(url).timeout(std::time::Duration::from_secs(30)).send().await?.error_for_status()?.text().await })
+        .block_on(async { web.get(url).timeout(std::time::Duration::from_secs(30)).send().await?.error_for_status()?.text().await })
         .map_err(|e| Error::Invalid(format!("the playlist could not be opened: {}", e.without_url())))?;
     if !text.trim_start().starts_with("#EXTM3U") {
         return Err(Error::invalid("this link does not lead to a video playlist"));
@@ -396,7 +423,7 @@ fn yt_dlp(ctx: &Ctx, args: &[&str], url: &str, name: Option<&str>, mut line: imp
 
 /// Newest entries of a channel or playlist page as yt-dlp describes them.
 pub fn listing(app: &App, url: &str, n: usize) -> Result<Vec<Json>> {
-    check_url(url)?;
+    check_public(url)?;
     let mut c = Command::new(crate::ai::worker::python(app)?);
     let o = quiet(&mut c)
         .args(["-m", "yt_dlp", "--ignore-config", "--flat-playlist", "--dump-json", "--socket-timeout", "20", "--playlist-items", &format!("1:{n}"), "--", url])
@@ -410,6 +437,7 @@ pub fn listing(app: &App, url: &str, n: usize) -> Result<Vec<Json>> {
 /// {title, description, channel, chapters, cover} of a video page, without downloading the video.
 pub fn read_page(ctx: &Ctx, url: &str, cover: &Path) -> Result<Json> {
     let app = &ctx.app;
+    check_public(url)?;
     let mut page = Json::Null;
     let r = yt_dlp(ctx, &["--skip-download", "--no-warnings", "--print", "VCP %(.{title,description,thumbnail,channel,chapters})j"], url, None, |l| {
         if let Some(j) = l.strip_prefix("VCP ") {
@@ -419,7 +447,7 @@ pub fn read_page(ctx: &Ctx, url: &str, cover: &Path) -> Result<Json> {
     if !page.is_object() {
         return Err(Error::Invalid(last_line(r.err().unwrap_or_default().as_bytes())));
     }
-    if let Some(u) = page["thumbnail"].as_str().filter(|u| check_url(u).is_ok()) {
+    if let Some(u) = page["thumbnail"].as_str().filter(|u| check_public(u).is_ok()) {
         let _ = app.ff()?.cmd().args(["-i", u, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y"]).arg(cover).output();
     }
     page["cover"] = if cover.is_file() { cover.to_string_lossy().into() } else { Json::Null };
@@ -478,7 +506,7 @@ fn download_joined(ctx: &Ctx, url: &str, name: Option<&str>) -> Result<PathBuf> 
 pub fn run_download(ctx: &Ctx) -> Result<Json> {
     let app = &ctx.app;
     let url = ctx.job.payload["url"].as_str().unwrap_or_default().to_string();
-    check_url(&url)?;
+    check_public(&url)?;
     let (mut file, mut title) = (None, None);
     let direct = direct_name(ctx, &url)?;
     let name = direct.as_ref().map(|d| d.1.as_str());
