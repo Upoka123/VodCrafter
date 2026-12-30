@@ -224,6 +224,7 @@ export interface Beat {
   role: string;
   title: string;
   purpose: string;
+  link?: string;
   start: Us;
   end: Us;
   events: string[];

@@ -391,7 +391,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "concepts",
-        description: "Video proposals. list (media?): short. get (concept): sections with their ranges in the recording. create (media, title, synopsis, beats, hook?, ending?, minutes?): beats in viewing order. update (concept, patch: title, hook, synopsis, ending, target seconds, beats, cold_open [start,end], status proposed|rejected).",
+        description: "Video proposals. list (media?): short. get (concept): sections with their ranges in the recording. create (media, title, synopsis, beats, hook?, ending?, minutes?): beats in viewing order, by story rather than by the clock. update (concept, patch: title, hook, synopsis, ending, target seconds, beats, cold_open [start,end], status proposed|rejected).",
         schema: || {
             let beat = schema(json!({"role": one_of(analyze::ROLES), "title": s(""), "purpose": s(""), "start": num(""), "end": num("")}), &["role", "title", "start", "end"]);
             schema(
@@ -404,7 +404,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_timeline",
-        description: "Builds a complete editable project with captions, zooms, transitions and sound -> job. Either from a concept, letting VodCrafter's model choose the cuts, or from your own cuts at no model cost: give cuts plus a concept, or cuts plus media and title. cuts are in viewing order with seconds in the recording; long pauses inside them are removed unless keep_pauses, and gaps shorter than the style's min_skip play on without a jump. section starts a titled part. speed 2-8 only without important speech. Use emphasis, sfx and overlay sparingly; cold_open marks an opening teaser.",
+        description: "Builds a complete editable project with captions, zooms, transitions and sound -> job. Either from a concept, letting VodCrafter's model choose the cuts, or from your own cuts at no model cost: give cuts plus a concept, or cuts plus media and title. cuts are in viewing order with seconds in the recording, and need not follow the recording: put a setup next to its payoff. Cut points move by up to 4 s to finish sentences and avoid cut words; long pauses inside them are removed unless keep_pauses, and gaps shorter than the style's min_skip play on without a jump. section starts a titled part. speed 2-8 only without important speech. Use emphasis, sfx and overlay sparingly; cold_open marks an opening teaser.",
         schema: || {
             let cut = schema(
                 json!({"start": num(""), "end": num(""), "section": s(""), "speed": num(""), "emphasis": one_of(build::EMPHASIS), "sfx": one_of(build::SFX), "overlay": s("Short on-screen text"), "keep_pauses": boolean(""), "cold_open": boolean("")}),
@@ -1010,7 +1010,7 @@ fn create_timeline(app: &App, a: &Args) -> Result<Json> {
             for (c, name) in cuts.iter().zip(&names).filter(|(c, _)| !c.cold_open) {
                 match beats.last_mut().filter(|_| name.is_none()) {
                     Some(b) => (b.start, b.end) = (b.start.min(c.start), b.end.max(c.end)),
-                    None => beats.push(planner::Beat { role: "context".into(), title: name.clone().unwrap_or_else(|| title.into()), purpose: String::new(), start: c.start, end: c.end, events: vec![] }),
+                    None => beats.push(planner::Beat { role: "context".into(), title: name.clone().unwrap_or_else(|| title.into()), purpose: String::new(), link: String::new(), start: c.start, end: c.end, events: vec![] }),
                 }
             }
             new_concept(app, a.need("media")?, title, planner::Plan { beats, ..Default::default() }, 0.0)?

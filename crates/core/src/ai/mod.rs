@@ -3,6 +3,7 @@ pub mod assistant;
 pub mod autopilot;
 pub mod build;
 pub mod folders;
+pub mod joins;
 pub mod llm;
 pub mod planner;
 pub mod sfx;

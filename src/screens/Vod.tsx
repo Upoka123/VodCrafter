@@ -296,7 +296,7 @@ function ConceptItem({ c, all, t, onSeek, onShow }: { c: Concept; all: Concept[]
                     <IconButton icon={Trash2} size={14} label="Remove section" disabled={c.beats.length === 1} onClick={() => beats(c.beats.filter((_, n) => n !== i))} />
                   </div>
                   <p className="pr-28 pl-[44px] text-sm text-muted">
-                    <span className="text-faint">{words(b.role)}.</span> {b.purpose}
+                    <span className="text-faint">{words(b.role)}.</span> {b.purpose} {b.link && <span className="text-faint">{b.link}</span>}
                   </p>
                 </li>
               ))}

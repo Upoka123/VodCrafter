@@ -11,6 +11,7 @@ Last updated: 2026-12-30
 - Export: H.264 and HEVC on the graphics card, H.264 on the processor, loudness and picture check
 - Style learning from a reference video; assistant in the editor through Claude Code
 - MCP: 25 tools, the later ones (packaging, publishing, automation) only partly tried; a complete cut without VodCrafter's own language model, edits, undo, export, deletion
+- Joins on a real stream: every cut sits between words, sentences are finished, and the story may leave the order of the recording
 - Packaging on a real film: titles, description, chapters and three covers with the person cut out
 - 74 effects and transitions, 33 built-in sounds; the newer pictures were looked at in rendered stills
 - First start of the installed app and installation of the AI components from the app
