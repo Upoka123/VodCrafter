@@ -23,7 +23,7 @@ Last updated: 2026-12-30
 
 - Upload and scheduling on YouTube (needs a Google client of your own)
 - Watching a live Twitch channel until the stream ends
-- Publish and Automation screens in the light theme
+- Publish and Automation in the light theme with a connected channel or a watched stream (the empty pages are fine)
 - The new sounds by ear
 - Anthropic API key and OpenAI-compatible providers (only Claude Code was used)
 - Dropping files on the window of the installed app
