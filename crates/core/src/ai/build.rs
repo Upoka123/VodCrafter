@@ -176,15 +176,37 @@ impl Material {
         self.sounds.iter().filter(|s| matches!(s.label.as_str(), "laughter" | "shout" | "crowd" | "gasp" | "crying" | "explosion") && s.start < b && s.end > a).map(|s| (s.start.max(a), s.end.min(b))).collect()
     }
 
-    /// Most prominent face around `t` as (centre x, centre y, height).
-    fn face(&self, t: Us) -> Option<(f64, f64, f64)> {
-        self.frames
-            .iter()
-            .filter(|f| (f.t - t).abs() < 25 * SEC && !f.faces.is_empty())
-            .min_by_key(|f| (f.t - t).abs())
-            .and_then(|f| f.faces.iter().max_by(|a, b| (a[2] * a[3]).total_cmp(&(b[2] * b[3]))))
-            .map(|f| (f[0] + f[2] / 2.0, f[1] + f[3] / 2.0, f[3]))
+    /// Where the picture can be enlarged between `a` and `b`, and how far.
+    fn close(&self, a: Us, b: Us) -> Option<Close> {
+        // The samples just outside show whether the scene changes near the ends.
+        let first = self.frames.iter().rposition(|f| f.t <= a).unwrap_or(0);
+        let shots: Vec<&Frame> = self.frames.iter().skip(first).take_while(|f| f.t <= b).chain(self.frames.iter().find(|f| f.t > b)).collect();
+        close_up(&shots.iter().map(|f| f.faces.iter().map(|x| [x[0] as f64, x[1] as f64, x[2] as f64, x[3] as f64]).collect()).collect::<Vec<_>>())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Close {
+    focus: (f64, f64),
+    /// Height of the largest face.
+    face: f64,
+    /// Largest scale that keeps every face in the picture.
+    max: f64,
+}
+
+/// People talking to the camera can be enlarged. A shared screen or a game with a small camera
+/// picture cannot: the zoom would show an empty part of it.
+fn close_up(shots: &[Vec<[f64; 4]>]) -> Option<Close> {
+    let top = |s: &Vec<[f64; 4]>| s.iter().map(|f| f[3]).fold(0.0, f64::max);
+    let seen: Vec<_> = shots.iter().filter(|s| !s.is_empty()).collect();
+    if seen.is_empty() || seen.len() * 4 < shots.len() * 3 || seen.iter().any(|s| top(s) < 0.18) {
+        return None;
+    }
+    let near = || seen.iter().flat_map(|s| s.iter()).filter(|f| f[3] >= 0.18);
+    let (x0, x1) = near().fold((1.0f64, 0.0f64), |m, f| (m.0.min(f[0]), m.1.max(f[0] + f[2])));
+    let (y0, y1) = near().fold((1.0f64, 0.0f64), |m, f| (m.0.min(f[1]), m.1.max(f[1] + f[3])));
+    let max = 0.9 / (x1 - x0).max(y1 - y0).max(0.05);
+    (max >= 1.06).then_some(Close { focus: ((x0 + x1) / 2.0, (y0 + y1) / 2.0), face: near().map(|f| f[3]).fold(0.0, f64::max), max })
 }
 
 /// Splits a stretch into the parts worth keeping: pauses longer than `max_pause` are removed.
@@ -576,15 +598,18 @@ fn assemble(app: &App, c: &Concept, mat: &Material, style: &Style, cuts: &[Cut],
                     clip.set("volume", 0.25);
                 }
             }
-            let face = mat.face(a);
-            let focus = face.map(|f| (f.0, f.1));
+            let close = mat.close(a, b);
+            let punch = close.map_or(1.0, |c| style.punch_scale.min(c.max));
+            let focus = close.map(|c| c.focus);
             match cut.emphasis.as_str() {
-                "punch_in" if style.punch_scale > 1.0 => frame_on(&mut clip, 1.0 + (style.punch_scale - 1.0) * 1.3, focus),
+                "punch_in" => {
+                    if let Some(c) = close.filter(|_| style.punch_scale > 1.0) {
+                        frame_on(&mut clip, (1.0 + (style.punch_scale - 1.0) * 1.3).min(c.max), focus);
+                    }
+                }
                 "face_zoom" => {
-                    if let Some((_, _, h)) = face {
-                        frame_on(&mut clip, (0.42 / h.max(0.05)).clamp(1.25, 3.0), focus);
-                    } else {
-                        frame_on(&mut clip, 1.25, None);
+                    if let Some(c) = close {
+                        frame_on(&mut clip, (0.42 / c.face).clamp(1.25, 3.0).min(c.max), focus);
                     }
                 }
                 "shake" => {
@@ -593,7 +618,8 @@ fn assemble(app: &App, c: &Concept, mat: &Material, style: &Style, cuts: &[Cut],
                     clip.effects.push(Effect::new("shake").with("amount", vec![kf(0, 26.0, Ease::Out), kf(d, 0.0, Ease::Linear)]));
                 }
                 "slow_zoom" => {
-                    let peak = style.slow_zoom_scale.max(1.05) - 1.0;
+                    // Without people in the picture only so much that nothing important leaves it.
+                    let peak = style.slow_zoom_scale.max(1.05).min(close.map_or(1.06, |c| c.max)) - 1.0;
                     slow_zoom(&mut clip, 1.0 + peak * pushed / whole, 1.0 + peak * (pushed + (b - a) as f64) / whole);
                 }
                 _ => {
@@ -601,18 +627,19 @@ fn assemble(app: &App, c: &Concept, mat: &Material, style: &Style, cuts: &[Cut],
                     if k > 0 && !section {
                         punch_debt += style.punch_ratio;
                     }
-                    if punch_debt >= 1.0 && style.punch_scale > 1.0 {
+                    if punch_debt >= 1.0 && punch > 1.0 {
                         punch_debt -= 1.0;
                         punched = !punched;
                     }
                     if alike {
-                        punched = !zoomed && style.punch_scale > 1.0;
+                        punched = !zoomed;
                     } else if k == 0 && !runs_on {
                         punched = false;
                     }
+                    punched &= punch > 1.0;
                     if punched {
-                        frame_on(&mut clip, style.punch_scale, focus);
-                    } else if slow_debt >= 1.0 && clip.duration > 3 * SEC {
+                        frame_on(&mut clip, punch, focus);
+                    } else if slow_debt >= 1.0 && clip.duration > 3 * SEC && close.is_some_and(|c| c.max >= style.slow_zoom_scale) {
                         slow_debt -= 1.0;
                         slow_zoom(&mut clip, 1.0, style.slow_zoom_scale);
                     }
@@ -624,8 +651,8 @@ fn assemble(app: &App, c: &Concept, mat: &Material, style: &Style, cuts: &[Cut],
             // Going back in time or far ahead reads as a new chapter only when it looks like one.
             let far = k == 0 && section && !(-SEC..300 * SEC).contains(&skipped) && at - last_transition >= 4 * SEC;
             let usual = k == 0 && section && style.transition != "cut" && at - last_transition >= every;
-            // Styles without zooms soften a jump between similar pictures instead.
-            let soften = alike && style.punch_scale <= 1.0 && !zoomed;
+            // Where the framing cannot change, a jump between similar pictures is softened.
+            let soften = alike && !zoomed && clip.prop("scale", 0) <= 1.05;
             if !first_ever && !runs_on && (far || usual || soften) {
                 let prev = video.clips.last().map_or(0, |c: &Clip| c.duration);
                 let (kind, long) = if !far && !usual { ("crossfade", 0.24) } else if style.transition == "cut" { ("dip", 0.4) } else { (style.transition.as_str(), style.transition_seconds) };
@@ -884,6 +911,19 @@ mod tests {
         let got = rejoin(&cuts, vec![s(&[(0, 50), (65, 100)]), s(&[(98, 150), (300, 350)]), s(&[(360, 400)]), s(&[(100, 200)])], 3 * SEC);
         // Pauses and overlaps vanish, the zoom starts without a jump, real jumps stay.
         assert_eq!(got, vec![s(&[(0, 150)]), s(&[(300, 360)]), s(&[(360, 400)]), s(&[(100, 200)])]);
+    }
+
+    #[test]
+    fn only_people_are_enlarged() {
+        let (big, small) = ([0.5, 0.39, 0.16, 0.38], [0.16, 0.15, 0.05, 0.13]);
+        let c = close_up(&[vec![big], vec![big]]).unwrap();
+        assert!(c.max > 2.0 && (c.focus.0 - 0.58).abs() < 1e-9);
+        // The stream switches to the screen, with the camera in a corner.
+        assert_eq!(close_up(&[vec![big], vec![small]]), None);
+        assert_eq!(close_up(&[vec![], vec![]]), None);
+        // Two people: neither may be cut off.
+        let two = close_up(&[vec![[0.1, 0.3, 0.1, 0.25], [0.7, 0.3, 0.1, 0.25]]]).unwrap();
+        assert!(two.max < 1.3);
     }
 
     #[test]
