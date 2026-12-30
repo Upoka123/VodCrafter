@@ -237,7 +237,8 @@ fn render_audio(ctx: &Ctx, ff: &Ff, app: &App, tl: &Timeline, range: (Us, Us), s
     })?;
     f.flush()?;
     drop(f);
-    let mut filter = "alimiter=limit=0.891:level=false".to_string();
+    // Peaks between samples count too, and AAC adds about a decibel of its own.
+    let mut filter = "aresample=192000,alimiter=limit=0.794:level=false,aresample=48000".to_string();
     if let Some(target) = s.loudness {
         let log = ff.log_output(&["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", &path.to_string_lossy(), "-af", "ebur128=framelog=quiet", "-f", "null", "-"])?;
         // Near-silent mixes stay as they are instead of being amplified into noise.

@@ -36,6 +36,8 @@ const MS: Us = 1000;
 const REACH: Us = 4 * SEC;
 /// Words closer together than this belong to one breath.
 const BREATH: Us = 700 * MS;
+/// Pause after a sentence that a cut fits into.
+const ROOM: Us = 120 * MS;
 const HOP: Us = 10 * MS;
 
 fn ends_sentence(w: &Word) -> bool {
@@ -50,10 +52,18 @@ fn finish(words: &[Word], b: Us, limit: Us) -> Us {
         return b;
     }
     let own = words[i].1;
-    while !ends_sentence(&words[i]) {
+    // Someone who talks straight on leaves no room for a cut; the next full stop may.
+    let mut first = None;
+    loop {
         let Some(n) = words.get(i + 1).filter(|n| n.0 - words[i].1 <= BREATH) else { break };
+        if ends_sentence(&words[i]) {
+            if n.0 - words[i].1 >= ROOM {
+                break;
+            }
+            first = first.or(Some(words[i].1.max(own)));
+        }
         if n.1 - b > REACH || n.1 > limit {
-            return own.max(b.min(limit));
+            return first.unwrap_or(own.max(b.min(limit)));
         }
         i += 1;
     }
@@ -67,9 +77,16 @@ fn begin(words: &[Word], a: Us, limit: Us) -> Us {
         return a;
     }
     let own = words[i].0;
-    while i > 0 && !ends_sentence(&words[i - 1]) && words[i].0 - words[i - 1].1 <= BREATH {
+    let mut first = None;
+    while i > 0 && words[i].0 - words[i - 1].1 <= BREATH {
+        if ends_sentence(&words[i - 1]) {
+            if words[i].0 - words[i - 1].1 >= ROOM {
+                break;
+            }
+            first = first.or(Some(words[i].0.min(own)));
+        }
         if a - words[i - 1].0 > REACH || words[i - 1].0 < limit {
-            return own;
+            return first.unwrap_or(own);
         }
         i -= 1;
     }
@@ -276,6 +293,10 @@ mod tests {
         // Cut after "And": the sentence goes on to 2.5 s, or starts at 1.2 s.
         assert_eq!(finish(&v, 1500 * MS, 9 * SEC), 2500 * MS);
         assert_eq!(begin(&v, 1600 * MS, 0), 1200 * MS);
+        // No pause after the first full stop, so the cut waits for the second one.
+        let fast = [w(0, 5, "Stop."), w(5, 9, "Now"), w(9, 14, "go."), w(30, 35, "Later")];
+        assert_eq!(finish(&fast, 500 * MS, 9 * SEC), 1400 * MS);
+        assert_eq!(finish(&fast, 500 * MS, SEC), 500 * MS);
         // Not into footage that is shown elsewhere.
         assert_eq!(finish(&v, 1500 * MS, 1800 * MS), 1500 * MS);
         // Silence stays silence.
