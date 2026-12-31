@@ -69,11 +69,15 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let name = args.get(1).ok_or("which tool?")?;
             let input = args.get(2).filter(|a| !a.starts_with("--")).map_or(Ok(json!({})), |a| serde_json::from_str(a))?;
             let mut r = tools::call(&app, name, input, "cli")?;
-            if let (true, Some(id)) = (flag("--wait"), r["job"].as_str().map(String::from)) {
+            let ids: Vec<String> = r["job"].as_str().into_iter().chain(r["jobs"].as_array().into_iter().flatten().filter_map(|j| j.as_str())).map(String::from).collect();
+            let wait = flag("--wait") && !ids.is_empty();
+            if wait {
                 jobs::start(&app);
+            }
+            for id in ids.iter().filter(|_| wait) {
                 let mut last = String::new();
                 loop {
-                    let j = jobs::get(&app, &id)?;
+                    let j = jobs::get(&app, id)?;
                     let line = format!("{:>3.0}% {}", j.progress * 100.0, j.message);
                     if line != last {
                         eprintln!("{line}");

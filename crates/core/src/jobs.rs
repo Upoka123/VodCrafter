@@ -65,11 +65,11 @@ fn resource(kind: &str) -> Result<&'static str> {
     Ok(match kind {
         "analyze" | "reference" | "export" | "proxy" => "gpu",
         "waveform" => "cpu",
-        "plan" | "generate" | "package" => "llm",
+        "plan" | "clip_plan" | "generate" | "package" => "llm",
         "folder" => "folder",
         "upload" => "upload",
         "download" | "setup_ai" => "net",
-        "autopilot" => "flow",
+        "autopilot" | "clips" => "flow",
         _ => return Err(Error::Invalid(format!("unknown job kind {kind}"))),
     })
 }
@@ -120,7 +120,7 @@ pub fn cancel(app: &App, id: &str) -> Result<()> {
     app.db.exec("UPDATE jobs SET status='cancelled', finished_at=?2 WHERE id=?1 AND status='queued'", (id, now()))?;
     app.db.notify("job", id);
     // Cancelling the whole workflow also cancels the step it is waiting for.
-    if j.kind == "autopilot" {
+    if matches!(j.kind.as_str(), "autopilot" | "clips") {
         for c in list(app, 200)?.iter().filter(|c| c.active() && c.id != id && c.payload["parent"] == *id) {
             cancel(app, &c.id)?;
         }
@@ -302,6 +302,8 @@ fn dispatch(ctx: &Ctx) -> Result<Json> {
         "reference" => crate::ai::style::run_reference(ctx),
         "plan" => crate::ai::planner::run(ctx),
         "generate" => crate::ai::build::run(ctx),
+        "clip_plan" => crate::ai::clips::find(ctx),
+        "clips" => crate::ai::clips::run(ctx),
         "export" => crate::render::export::run(ctx),
         "autopilot" => crate::ai::autopilot::run(ctx),
         "folder" => crate::ai::folders::run(ctx),

@@ -248,6 +248,13 @@ export interface Concept {
   cold_open: [Us, Us] | null;
   beats: Beat[];
   overlaps: [string, number][];
+  /** An upright clip instead of a long video; `hook` is then the text on the picture. */
+  short: boolean;
+  caption: string;
+  tags: string[];
+  /** 1 good, -1 bad, 0 not rated. */
+  rating: number;
+  note: string;
 }
 export interface Style {
   description: string;
@@ -428,6 +435,9 @@ export interface Folder {
   titles: string[];
   covers: string[];
   samples: Sample[];
+  moment_guide: string;
+  layout: "" | "auto" | "fill" | "fit";
+  rules: string;
   own: string[];
   learned: string[];
   media: string[];
@@ -518,6 +528,7 @@ export interface Watch {
   enabled: boolean;
   min_minutes: number;
   count: number;
+  clips: number;
   minutes: number;
   brief: string;
   style: string;

@@ -62,7 +62,7 @@ function Nav() {
   const box = useRef<HTMLElement>(null);
   const at = useMarker(box, "[aria-current=page]", route.screen);
   const active = activeJobs(jobs);
-  const running = active.find((j) => j.status === "running" && j.kind !== "autopilot") ?? active[0];
+  const running = active.find((j) => j.status === "running" && j.kind !== "autopilot" && j.kind !== "clips") ?? active[0];
   const item = (id: Screen, name: string, Icon: LucideIcon) => (
     <button
       key={id}

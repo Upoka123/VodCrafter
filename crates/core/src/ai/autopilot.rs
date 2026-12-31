@@ -1,6 +1,6 @@
 //! The whole workflow in one job: recording in, finished videos out.
 
-use super::{analyze, build, planner, style};
+use super::{analyze, build, clips, planner, style};
 use crate::app::App;
 use crate::error::{Error, Result};
 use crate::jobs::{self, Ctx, Job, New};
@@ -20,7 +20,10 @@ pub struct Request {
     pub alt: String,
     /// Name for the downloaded recording.
     pub title: String,
+    /// Long videos; may be 0 when only clips are wanted.
     pub count: usize,
+    /// Upright clips made from the same recording.
+    pub clips: usize,
     pub minutes: f64,
     pub brief: String,
     pub style: String,
@@ -34,7 +37,7 @@ pub struct Request {
 
 impl Default for Request {
     fn default() -> Self {
-        Request { media: String::new(), url: String::new(), alt: String::new(), title: String::new(), count: 3, minutes: 0.0, brief: String::new(), style: String::new(), export: Some(Default::default()), package: true, publish: None }
+        Request { media: String::new(), url: String::new(), alt: String::new(), title: String::new(), count: 3, clips: 0, minutes: 0.0, brief: String::new(), style: String::new(), export: Some(Default::default()), package: true, publish: None }
     }
 }
 
@@ -44,6 +47,8 @@ impl Default for Request {
 struct State {
     media: String,
     concepts: Vec<String>,
+    /// The job that makes the clips.
+    clips: String,
     projects: BTreeMap<String, String>,
     exports: BTreeMap<String, Json>,
     packages: Vec<String>,
@@ -54,8 +59,8 @@ struct State {
 pub fn enqueue(app: &App, r: &Request) -> Result<Job> {
     super::worker::python(app)?;
     style::get(app, &r.style)?;
-    if !(1..=12).contains(&r.count) {
-        return Err(Error::invalid("choose between 1 and 12 videos"));
+    if r.count > 12 || r.clips > 30 || r.count + r.clips == 0 {
+        return Err(Error::invalid("choose up to 12 videos and 30 clips, at least one of them"));
     }
     let name = if r.media.is_empty() {
         media::check_url(&r.url)?;
@@ -93,7 +98,12 @@ pub fn run(ctx: &Ctx) -> Result<Json> {
         let j = analyze::enqueue(app, &st.media, parent.as_deref(), false)?;
         jobs::wait(ctx, &j.id, 0.1, 0.55)?;
     }
-    if st.concepts.is_empty() {
+    // The clips wait in the queue until the long videos are done; both share what was analysed.
+    if req.clips > 0 && st.clips.is_empty() {
+        st.clips = clips::enqueue(app, &clips::Request { media: st.media.clone(), count: req.clips, brief: req.brief.clone(), make: true, export: req.export.clone(), ..Default::default() })?.id;
+        save(&st)?;
+    }
+    if st.concepts.is_empty() && req.count > 0 {
         let j = planner::enqueue(app, &planner::Request { media: st.media.clone(), count: req.count, minutes: req.minutes, brief: req.brief.clone(), style: req.style.clone(), parent: parent.clone() })?;
         let r = jobs::wait(ctx, &j.id, 0.55, 0.6)?;
         st.concepts = serde_json::from_value(r["concepts"].clone())?;
@@ -144,7 +154,7 @@ pub fn run(ctx: &Ctx) -> Result<Json> {
             Err(e) => st.problems.push(e.to_string()),
         }
     }
-    if st.projects.is_empty() {
+    if st.projects.is_empty() && req.count > 0 {
         return Err(Error::Invalid(st.problems.join("; ")));
     }
     Ok(serde_json::to_value(&st)?)

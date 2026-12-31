@@ -7,8 +7,9 @@ import type { Analysis, Beat, Concept, Hit, Media, StreamEvent, Us, Utterance } 
 import { DEFAULT_STYLE, JobLine, type Mark, Page, shape, Thumb, TimeInput, VodMap } from "../ui/common";
 import { Button, Dialog, Empty, Failure, Field, IconButton, Select, Tabs, Tag, TextArea, TextInput, useMenu } from "../ui/kit";
 import { AutopilotDialog, WishFields } from "./Autopilot";
+import { Clips } from "./Clips";
 
-type Tab = "videos" | "moments" | "stories" | "transcript" | "search";
+type Tab = "videos" | "clips" | "moments" | "stories" | "transcript" | "search";
 const words = (s: string) => s.replaceAll("_", " ");
 
 export function Vod({ id }: { id: string }) {
@@ -63,7 +64,9 @@ export function Vod({ id }: { id: string }) {
     "-" as const,
     { label: "Remove", icon: Trash2, danger: true, run: () => void remove() },
   ];
-  const live = concepts.data?.filter((c) => c.status !== "rejected") ?? [];
+  const wanted = concepts.data?.filter((c) => c.status !== "rejected") ?? [];
+  const live = wanted.filter((c) => !c.short);
+  const clips = wanted.filter((c) => c.short);
   return (
     <Page
       wide
@@ -144,6 +147,7 @@ export function Vod({ id }: { id: string }) {
         }}
         items={[
           ["videos", "Video ideas", live.length],
+          ["clips", "Clips", clips.length],
           ["moments", "Moments", a?.events.length],
           ["stories", "Stories", a?.stories.length],
           ["transcript", "Transcript"],
@@ -181,6 +185,7 @@ export function Vod({ id }: { id: string }) {
             </div>
           </>
         )}
+        {tab === "clips" && <Clips media={m} clips={clips} ready={!!a?.events.length} onSeek={seek} onShow={setMarks} />}
         {tab === "moments" && a && <Moments events={a.events} media={id} onSeek={seek} />}
         {tab === "stories" && a && <Stories a={a} onSeek={seek} onLit={setLit} />}
         {tab === "transcript" && a && <Transcript id={id} a={a} duration={m.duration} t={t} onSeek={seek} />}

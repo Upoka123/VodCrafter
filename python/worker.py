@@ -33,6 +33,7 @@ def methods():
         "sounds": vc_audio.sounds,
         "visual": vc_vision.visual,
         "cutout": vc_vision.cutout,
+        "track": vc_vision.track,
         "embed": vc_models.embed,
         "embed_image_text": vc_models.embed_image_text,
         "reference": vc_style.reference,

@@ -214,3 +214,115 @@ def cutout(p, report=None):
     out = np.dstack([crop, (m * 255).astype(np.uint8)])[a:b, c:d]
     cv2.imencode(".png", out)[1].tofile(p["out"])
     return {"found": True, "size": [int(d - c), int(b - a)]}
+
+
+def track(p, report=None):
+    """Faces twice a second, exact picture changes and the place of a small camera picture, for
+    turning a wide recording into an upright one. One result per span."""
+    import av
+
+    out = []
+    with av.open(p["path"]) as c:
+        v = c.streams.video[0]
+        v.thread_type = "AUTO"
+        origin = float(v.start_time * v.time_base) if v.start_time else 0.0
+        for n, (a, b) in enumerate(p["spans"]):
+            c.seek(int((a + origin) / v.time_base), stream=v, backward=True)
+            samples, cuts, edges, prev, nxt, nxt_small, ring = [], [], [], None, a, a, []
+            for f in c.decode(v):
+                if f.time is None:
+                    continue
+                t = f.time - origin
+                if t >= b:
+                    break
+                if t < a - 1e-3 or t + 1e-3 < nxt_small:
+                    continue
+                nxt_small = t + 1 / 31
+                small = f.reformat(96, 54, "gray").to_ndarray().astype(np.int16)
+                if prev is not None and np.abs(small - prev).mean() > 26:
+                    cuts.append(round(t, 3))
+                    nxt, ring = t, []
+                prev = small
+                # Streams also switch with a short fade or slide: compare with half a second ago.
+                ring = [r for r in ring if r[0] > t - 0.6] + [(t, small)]
+                if t - ring[0][0] > 0.5 and np.abs(small - ring[0][1]).mean() > 30:
+                    # The middle of the change is where the picture is as far from both ends.
+                    mid = min(ring, key=lambda r: abs(np.abs(r[1] - small).mean() - np.abs(r[1] - ring[0][1]).mean()))[0]
+                    cuts.append(round(mid, 3))
+                    nxt, ring = t, []
+                if t + 1e-3 < nxt:
+                    continue
+                nxt = t + 0.45
+                k = min(1.0, 960 / max(f.width, f.height))
+                img = f.reformat(int(f.width * k) // 2 * 2, int(f.height * k) // 2 * 2, "bgr24").to_ndarray()
+                samples.append({"t": round(t, 3), "faces": faces(img)})
+                if len(edges) < 40 and any(0.03 < f[3] < 0.2 for f in samples[-1]["faces"]) and not any(f[3] >= 0.2 for f in samples[-1]["faces"]):
+                    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.int16)
+                    edges.append((np.abs(np.diff(g, axis=1)).astype(np.uint8), np.abs(np.diff(g, axis=0)).astype(np.uint8)))
+            out.append({"samples": samples, "cuts": cuts, "camera": _camera(samples, edges)})
+            if report:
+                report((n + 1) / len(p["spans"]), "Following the faces")
+    return {"spans": out}
+
+
+def _living(small):
+    """Leaves out faces on still pictures, such as a video's cover, when somebody else moves."""
+    groups = []
+    for i, s in enumerate(small):
+        for f in s:
+            x, y = f[0] + f[2] / 2, f[1] + f[3] / 2
+            g = next((g for g in groups if abs(g[-1][1] - x) < f[3] * 0.8 and abs(g[-1][2] - y) < f[3] * 0.8), None)
+            if g is None:
+                groups.append(g := [])
+            g.append((i, x, y, f[3], f))
+    # How far a face wanders, measured in its own height.
+    groups = [(float(np.std([[p[1], p[2]] for p in g], axis=0).max() / np.median([p[3] for p in g])), g) for g in groups if len(g) > 1]
+    if not any(m > 0.04 and len(g) * 3 >= len(small) for m, g in groups):
+        return small
+    still = {id(p[4]) for m, g in groups if m < 0.02 for p in g}
+    return [[f for f in s if id(f) not in still] for s in small]
+
+
+def _camera(samples, edges):
+    """The rectangle of a camera picture laid over a game or screen: its border stays while
+    everything else moves. None without small faces that keep their place."""
+    small = _living([[f for f in s["faces"] if 0.03 < f[3] < 0.2] for s in samples if not any(f[3] >= 0.2 for f in s["faces"])])
+    seen = [s for s in small if s]
+    if len(seen) < 2 or len(edges) < 2 or len(seen) * 3 < len(samples):
+        return None
+    fh = float(np.median([s[0][3] for s in seen]))
+    mids = [np.array([[f[0] + f[2] / 2, f[1] + f[3] / 2] for f in s]) for s in seen]
+    # The place where most pictures have a face: of two people now one, now the other looks larger.
+    there = lambda c: np.mean([np.abs(m - c).max(1).min() < fh * 1.2 for m in mids])
+    centre = max((m[0] for m in mids), key=there)
+    if there(centre) < 0.7:
+        return None
+    centre = np.median([m[np.abs(m - centre).max(1).argmin()] for m in mids], 0)
+    # Everybody sitting in the same camera picture.
+    near = np.array([[f[0], f[1], f[0] + f[2], f[1] + f[3]] for s in seen for f in s if abs(f[1] + f[3] / 2 - centre[1]) < fh * 1.5 and abs(f[0] + f[2] / 2 - centre[0]) < fh * 2.5])
+    x0, y0, x1, y1 = np.percentile(near[:, 0], 10), np.percentile(near[:, 1], 10), np.percentile(near[:, 2], 90), np.percentile(near[:, 3], 90)
+    dx, dy = (np.median(np.stack([e[i] for e in edges]), 0) for i in (0, 1))
+    H, W = dy.shape[0] + 1, dx.shape[1] + 1
+    rows, cols = slice(int(y0 * H), max(int(y1 * H), int(y0 * H) + 4)), slice(int(x0 * W), max(int(x1 * W), int(x0 * W) + 4))
+    # A border runs along the whole side, so its weak end counts and not its mean.
+    vert, horz = np.percentile(dx[rows], 25, axis=0), np.percentile(dy[:, cols], 25, axis=1)
+
+    def border(line, frm, to, edge):
+        lo, hi = sorted((int(np.clip(frm, 0, 1) * len(line)), int(np.clip(to, 0, 1) * len(line))))
+        if hi - lo < 2:
+            return edge
+        i = lo + int(line[lo:hi].argmax())
+        return i / len(line) if line[i] >= 7 else None
+
+    w = fh * 9 / 16
+    left, right = border(vert, x0 - 5 * w, x0 - 0.3 * w, 0.0), border(vert, x1 + 0.3 * w, x1 + 5 * w, 1.0)
+    top, bottom = border(horz, y0 - 1.6 * fh, y0 - 0.1 * fh, 0.0), border(horz, y1 + 0.2 * fh, y1 + 3 * fh, 1.0)
+    # Without a visible border: as much as a camera usually shows around a face.
+    left = max(0.0, x0 - 1.1 * w) if left is None else left
+    right = min(1.0, x1 + 1.1 * w) if right is None else right
+    top = max(0.0, y0 - 0.6 * fh) if top is None else top
+    bottom = min(1.0, y1 + 1.0 * fh) if bottom is None else bottom
+    # It sits at the side of the picture; a face in the middle belongs to the content.
+    if min(left, top, 1 - right, 1 - bottom) > 0.12:
+        return None
+    return [round(float(x), 4) for x in (left, top, right - left, bottom - top)]

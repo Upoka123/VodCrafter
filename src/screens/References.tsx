@@ -1,10 +1,11 @@
-import { Download, Film, Folder as FolderIcon, FolderOpen, FolderPlus, ImagePlus, Images, Plus, Trash2, Wand, X } from "lucide-react";
+import { Download, Film, Folder as FolderIcon, FolderOpen, FolderPlus, ImagePlus, Images, Plus, Smartphone, ThumbsDown, ThumbsUp, Trash2, Wand, X } from "lucide-react";
 import { useState } from "react";
 import { rpc, url, useQuery } from "../lib/api";
 import { cx, length } from "../lib/format";
 import { activeJobs, attempt, confirm, go, IMAGE, importFiles, pickFiles, toast, useApp, VIDEO } from "../lib/store";
-import type { Folder, Media, Sample, StyleProfile } from "../lib/types";
+import type { Concept, Folder, Media, Sample, StyleProfile } from "../lib/types";
 import { useYouTube } from "./Channel";
+import { CLIPS } from "./Clips";
 import { JobLine, Page, Section, Thumb } from "../ui/common";
 import { Button, ColorInput, Dialog, Empty, Failure, Field, IconButton, Select, Switch, Tabs, TextArea, TextInput } from "../ui/kit";
 
@@ -97,7 +98,7 @@ function AddVideos({ folder }: { folder: string }) {
 }
 
 /** Text that is learned from the references until the user writes their own. */
-function Guide({ f, k, label, hint, rows = 4 }: { f: Folder; k: "title_guide" | "description_guide" | "cover_guide" | "footer"; label: string; hint?: string; rows?: number }) {
+function Guide({ f, k, label, hint, rows = 4 }: { f: Folder; k: "title_guide" | "description_guide" | "cover_guide" | "footer" | "moment_guide"; label: string; hint?: string; rows?: number }) {
   return (
     <Field label={`${label}${k !== "footer" && f[k] ? (f.own.includes(k) ? " · yours" : " · learned") : ""}`} hint={hint}>
       <TextArea rows={rows} value={f[k]} placeholder={k === "footer" ? "Links, social pages, stream schedule…" : "Learned from the videos, or write your own"} commit={(v) => void attempt(rpc("folders.update", { id: f.id, patch: { [k]: v } }))} />
@@ -360,6 +361,106 @@ function ChannelStyle() {
   );
 }
 
+/** Teaches upright clips: examples, rules in words, and the verdicts given on earlier clips. */
+function ClipStyle({ children }: { children: React.ReactNode }) {
+  const q = useQuery<Folder>("folders.get", { id: CLIPS }, ["folder", "media"]);
+  const rated = useQuery<Concept[]>("concepts.list", {}, ["concept"]).data?.filter((c) => c.short && c.rating !== 0) ?? [];
+  const [channel, setChannel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const job = useLearning(CLIPS);
+  const f = q.data;
+  if (q.error) return <Failure text={q.error} retry={q.refresh} />;
+  if (!f) return null;
+  const patch = (p: Partial<Folder>) => void attempt(rpc("folders.update", { id: CLIPS, patch: p }));
+  const study = async () => {
+    setBusy(true);
+    const l = await attempt(rpc<unknown[]>("clips.study", { channel }));
+    setBusy(false);
+    if (!l) return;
+    setChannel("");
+    toast(l.length === 1 ? "1 clip is being downloaded" : `${l.length} clips are being downloaded`);
+  };
+  return (
+    <>
+      <p className="mb-4 max-w-[68ch] text-base text-muted">Show VodCrafter clips that work, and it finds and cuts yours the same way: which moments, how they start, how fast they are, how the picture is framed and what stands on it. Nothing here changes long videos.</p>
+      <form
+        className="mb-3 flex items-end gap-2 rounded-lg border border-line bg-panel p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (channel.trim()) void study();
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <Field label="Learn from the six most watched recent clips of a channel">
+            <TextInput value={channel} live={setChannel} placeholder="TikTok @name, or the link of a TikTok or YouTube channel" />
+          </Field>
+        </div>
+        <Button type="submit" kind="primary" icon={Wand} busy={busy} disabled={!channel.trim()}>
+          Learn
+        </Button>
+      </form>
+      <AddVideos folder={CLIPS} />
+      {job && <JobLine job={job} />}
+      {children}
+      <Section
+        title="How VodCrafter makes clips"
+        action={
+          <div className="flex gap-1">
+            {f.style && (
+              <Button kind="ghost" onClick={() => go("styles", f.style)}>
+                Cuts and captions
+              </Button>
+            )}
+            {f.media.length > 0 && (
+              <Button kind="ghost" icon={Wand} busy={!!job} onClick={() => void relearn(f)}>
+                Learn again
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="grid grid-cols-2 gap-5">
+          <div className="col-span-2">
+            <Field label="Your rules" hint="Always followed">
+              <TextArea rows={3} value={f.rules} commit={(rules) => patch({ rules })} placeholder="Never longer than 40 seconds. Start with the punchline. No swearing in the headline." />
+            </Field>
+          </div>
+          <Guide f={f} k="moment_guide" label="Which moments" rows={8} />
+          <div className="space-y-4">
+            <Field label="Picture">
+              <Select
+                label="Framing"
+                value={f.layout || "auto"}
+                options={[["auto", "Automatic, by what is shown"], ["fill", "Always fill the screen"], ["fit", "Whole picture on a blurred background"]]}
+                onChange={(v) => patch({ layout: v as Folder["layout"] })}
+              />
+            </Field>
+            <Guide f={f} k="title_guide" label="Text on the picture" rows={5} />
+          </div>
+          <div className="col-span-2">
+            <Guide f={f} k="description_guide" label="Text of the post and hashtags" />
+          </div>
+        </div>
+      </Section>
+      <Section title="Your verdicts">
+        {!rated.length && <p className="text-sm text-muted">Rate clips with thumbs up or down in a recording's Clips tab. A short reason helps most: the next clips follow it.</p>}
+        <ul className="divide-y divide-line">
+          {rated.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 py-2.5">
+              {c.rating > 0 ? <ThumbsUp size={15} className="shrink-0 text-ok" aria-label="Liked" /> : <ThumbsDown size={15} className="shrink-0 text-danger" aria-label="Not liked" />}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-base font-medium">{c.title}</div>
+                <div className="truncate text-sm text-muted">{c.note || c.synopsis}</div>
+              </div>
+              <IconButton icon={X} label={`Forget the verdict on ${c.title}`} onClick={() => void attempt(rpc("concepts.update", { id: c.id, patch: { rating: 0, note: "" } }))} />
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </>
+  );
+}
+
 function FolderDetail({ f, children }: { f: Folder; children: React.ReactNode }) {
   const job = useLearning(f.id);
   const [tab, setTab] = useState<"videos" | "text" | "covers">("videos");
@@ -417,12 +518,13 @@ export function References({ id }: { id?: string }) {
   const styles = useQuery<StyleProfile[]>("styles.list", {}, ["style"]);
   const jobs = activeJobs(useApp((s) => s.jobs));
   const [fresh, setFresh] = useState(false);
-  const folders = (fq.data ?? []).filter((x) => x.id !== CHANNEL);
+  const folders = (fq.data ?? []).filter((x) => x.id !== CHANNEL && x.id !== CLIPS);
   const channel = id === CHANNEL;
-  const at = channel ? CHANNEL : (folders.find((x) => x.id === id)?.id ?? (id === "loose" ? "loose" : undefined));
+  const clips = id === CLIPS;
+  const at = channel ? CHANNEL : clips ? CLIPS : (folders.find((x) => x.id === id)?.id ?? (id === "loose" ? "loose" : undefined));
   const f = folders.find((x) => x.id === id);
   const loose = q.data?.filter((m) => !m.folder_id) ?? [];
-  const list = f ? (q.data?.filter((m) => m.folder_id === f.id) ?? []) : id === "loose" ? loose : (q.data ?? []);
+  const list = clips ? (q.data?.filter((m) => m.folder_id === CLIPS) ?? []) : f ? (q.data?.filter((m) => m.folder_id === f.id) ?? []) : id === "loose" ? loose : (q.data ?? []);
   const remove = async (m: Media) => {
     if (await confirm("Remove this reference?", `“${m.name}” leaves the library. Styles learned from it stay.`, "Remove")) await attempt(rpc("media.remove", { id: m.id, delete_download: !!m.origin?.startsWith("http") }));
   };
@@ -433,13 +535,13 @@ export function References({ id }: { id?: string }) {
       <span className="text-xs text-faint">{count}</span>
     </button>
   );
-  const downloads = jobs.filter((j) => j.kind === "download" && j.payload.role === "reference" && (!f || j.payload.folder === f.id));
+  const downloads = jobs.filter((j) => j.kind === "download" && j.payload.role === "reference" && (clips ? j.payload.folder === CLIPS : !f || j.payload.folder === f.id));
   const rows = (
     <>
       {downloads.map((j) => (
         <JobLine key={j.id} job={j} />
       ))}
-      {q.data && !list.length && !downloads.length && (f ? <p className="py-5 text-sm text-muted">Three to five videos of the same kind teach a folder well.</p> : <Empty icon={Film} title="No references yet">Add finished videos whose editing you like, sorted into folders such as IRL or gaming. Each folder becomes its own style.</Empty>)}
+      {q.data && !list.length && !downloads.length && (clips ? <p className="py-5 text-sm text-muted">Five to ten clips you wish were yours teach the most.</p> : f ? <p className="py-5 text-sm text-muted">Three to five videos of the same kind teach a folder well.</p> : <Empty icon={Film} title="No references yet">Add finished videos whose editing you like, sorted into folders such as IRL or gaming. Each folder becomes its own style.</Empty>)}
       <ul className="stagger mt-3 divide-y divide-line">
         {list.map((m) => {
           const job = jobs.find((j) => j.kind === "reference" && j.media_id === m.id);
@@ -455,7 +557,7 @@ export function References({ id }: { id?: string }) {
                     {!f && learned.map((s) => ` · ${s.name}`)}
                   </div>
                 </div>
-                <Select className="w-40" label={`Folder of ${m.name}`} value={m.folder_id ?? ""} options={[["", "No folder"], ...folders.map((x) => [x.id, x.name] as [string, string])]} onChange={(folder) => void attempt(rpc("folders.assign", { media: m.id, folder }))} />
+                <Select className="w-40" label={`Folder of ${m.name}`} value={m.folder_id ?? ""} options={[["", "No folder"], [CLIPS, "TikTok clips"], ...folders.map((x) => [x.id, x.name] as [string, string])]} onChange={(folder) => void attempt(rpc("folders.assign", { media: m.id, folder }))} />
                 {!m.folder_id && (
                   <Button icon={Wand} busy={!!job} disabled={!m.online} onClick={() => void attempt(rpc("styles.learn", { id: m.id }))}>
                     {learned.length ? "Learn again" : "Learn style"}
@@ -484,6 +586,7 @@ export function References({ id }: { id?: string }) {
         <nav aria-label="Folders" className="space-y-0.5">
           {tab(undefined, "All videos", q.data?.length ?? 0, Film)}
           {tab(CHANNEL, "Titles and covers", undefined, Images)}
+          {tab(CLIPS, "TikTok clips", q.data?.filter((m) => m.folder_id === CLIPS).length || undefined, Smartphone)}
           {folders.length > 0 && <h2 className="px-2 pt-4 pb-1 text-xs text-faint">Folders</h2>}
           {folders.map((x) => tab(x.id, x.name, x.media.length))}
           {folders.length > 0 && loose.length > 0 && tab("loose", "Without a folder", loose.length)}
@@ -492,6 +595,8 @@ export function References({ id }: { id?: string }) {
           {(q.error || fq.error) && <Failure text={(q.error || fq.error)!} retry={() => (q.refresh(), fq.refresh())} />}
           {channel ? (
             <ChannelStyle />
+          ) : clips ? (
+            <ClipStyle>{rows}</ClipStyle>
           ) : f ? (
             <FolderDetail key={f.id} f={f}>
               {rows}

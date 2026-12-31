@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## Works, checked end to end
 
@@ -10,7 +10,8 @@ Last updated: 2026-12-30
 - Editor: playback, split, titles, effects, undo, history, export dialog; preview compared with the renderer
 - Export: H.264 and HEVC on the graphics card, H.264 on the processor, loudness and picture check
 - Style learning from a reference video; assistant in the editor through Claude Code
-- MCP: 25 tools, the later ones (packaging, publishing, automation) only partly tried; a complete cut without VodCrafter's own language model, edits, undo, export, deletion
+- Upright clips: four found, built and rendered from a real 105-minute stream in 2.5 minutes; following a face, two people, camera above a shared screen; learning from TikTok clips by channel name
+- MCP: 26 tools, the later ones (packaging, publishing, automation) only partly tried; a complete cut without VodCrafter's own language model, edits, undo, export, deletion
 - Joins on a real stream: every cut sits between words, sentences are finished, and the story may leave the order of the recording
 - Packaging on a real film: titles, description, chapters and three covers with the person cut out
 - 74 effects and transitions, 33 built-in sounds; the newer pictures were looked at in rendered stills
@@ -24,6 +25,7 @@ Last updated: 2026-12-30
 - Upload and scheduling on YouTube (needs a Google client of your own)
 - Watching a live Twitch channel until the stream ends
 - Publish and Automation in the light theme with a connected channel or a watched stream (the empty pages are fine)
+- Upright clips of a game with a camera picture, and clips started by a watched channel
 - The new sounds by ear
 - Anthropic API key and OpenAI-compatible providers (only Claude Code was used)
 - Dropping files on the window of the installed app

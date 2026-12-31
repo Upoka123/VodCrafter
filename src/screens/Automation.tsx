@@ -8,8 +8,8 @@ import { Page, StyleSelect } from "../ui/common";
 import { Button, Dialog, Empty, Failure, Field, IconButton, Progress, Scrub, Select, Switch, Tag, TextArea, TextInput } from "../ui/kit";
 import { describe, plan, useYouTube, WHEN } from "./Channel";
 
-type Data = Pick<Watch, "channel" | "source" | "enabled" | "min_minutes" | "count" | "minutes" | "brief" | "style" | "publish">;
-const NEW: Data = { channel: "", source: "both", enabled: true, min_minutes: 30, count: 2, minutes: 0, brief: "", style: "auto", publish: null };
+type Data = Pick<Watch, "channel" | "source" | "enabled" | "min_minutes" | "count" | "clips" | "minutes" | "brief" | "style" | "publish">;
+const NEW: Data = { channel: "", source: "both", enabled: true, min_minutes: 30, count: 2, clips: 0, minutes: 0, brief: "", style: "auto", publish: null };
 const SOURCES: [Watch["source"], string][] = [["both", "Twitch, or vodvod if it is missing there"], ["twitch", "Twitch only"], ["vodvod", "vodvod.top only"]];
 
 function Editor({ watch, onClose }: { watch: Watch | null; onClose: () => void }) {
@@ -45,14 +45,17 @@ function Editor({ watch, onClose }: { watch: Watch | null; onClose: () => void }
         <Field label="Recordings from">
           <Select value={d.source} options={SOURCES} onChange={(v) => set({ source: v as Watch["source"] })} />
         </Field>
-        <div className="col-span-2 grid grid-cols-3 gap-x-5">
+        <div className="col-span-2 grid grid-cols-4 gap-x-5">
           <Field label="Videos per stream">
-            <Scrub label="Videos per stream" value={d.count} min={1} max={10} step={1} commit={(count) => set({ count })} className="!h-8 w-full" />
+            <Scrub label="Videos per stream" value={d.count} min={d.clips ? 0 : 1} max={10} step={1} commit={(count) => set({ count })} className="!h-8 w-full" />
           </Field>
-          <Field label="Length of a video" hint={d.minutes ? undefined : "0: the story decides"}>
+          <Field label="TikTok clips" hint={d.clips ? undefined : "0: none"}>
+            <Scrub label="Upright clips per stream" value={d.clips} min={d.count ? 0 : 1} max={30} step={1} commit={(clips) => set({ clips })} className="!h-8 w-full" />
+          </Field>
+          <Field label="Video length" hint={d.minutes ? undefined : "0: the story decides"}>
             <Scrub label="Length in minutes" value={d.minutes} min={0} max={90} step={1} unit="min" commit={(minutes) => set({ minutes })} className="!h-8 w-full" />
           </Field>
-          <Field label="Skip streams shorter than">
+          <Field label="Skip shorter than">
             <Scrub label="Shortest stream in minutes" value={d.min_minutes} min={0} max={600} step={5} unit="min" commit={(min_minutes) => set({ min_minutes })} className="!h-8 w-full" />
           </Field>
         </div>
@@ -115,7 +118,7 @@ function Row({ w, onEdit }: { w: Watch; onEdit: () => void }) {
             {w.enabled ? <Tag tone="ok">Watching</Tag> : <Tag>Paused</Tag>}
           </div>
           <p className="mt-0.5 text-sm text-muted">
-            {w.count === 1 ? "1 video" : `${w.count} videos`} per stream{w.minutes > 0 && `, about ${w.minutes} min`}
+            {[w.count > 0 && (w.count === 1 ? "1 video" : `${w.count} videos`), w.clips > 0 && (w.clips === 1 ? "1 clip" : `${w.clips} clips`)].filter(Boolean).join(" and ")} per stream{w.minutes > 0 && `, about ${w.minutes} min`}
             {" → "}
             {account ? `${account.name}, ${w.publish?.when ? WHEN.find((x) => x[0] === w.publish?.when)?.[1].toLowerCase() : describe(account.schedule)}` : "kept for you in Publish"}
             {w.checked_at && <span className="text-faint"> · checked {ago(w.checked_at)}</span>}

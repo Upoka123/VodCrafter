@@ -1,7 +1,7 @@
 //! Local HTTP server used by the interface: commands, change events and media streams. It binds to
 //! the loopback address and requires a random key on every request.
 
-use crate::ai::{analyze, assistant, autopilot, build, folders, llm, planner, signals, style, worker};
+use crate::ai::{analyze, assistant, autopilot, build, clips, folders, llm, planner, signals, style, worker};
 use crate::app::App;
 use crate::error::{Error, Result};
 use crate::render::{effects, export, qc, text};
@@ -320,6 +320,8 @@ pub fn dispatch(app: &App, method: &str, p: Json) -> Result<Json> {
         "concepts.plan" => v(&planner::enqueue(app, &serde_json::from_value(p)?)?),
         "concepts.update" => v(&planner::update(app, id, &p["patch"])?),
         "concepts.delete" => planner::delete(app, id).and_then(|_| ok()),
+        "clips.start" => v(&clips::enqueue(app, &serde_json::from_value(p)?)?),
+        "clips.study" => v(&clips::study(app, s("channel"), p["count"].as_u64().unwrap_or(6) as usize)?),
         "concepts.generate" => v(&build::enqueue(app, &serde_json::from_value(p)?)?),
         "autopilot.start" => v(&autopilot::enqueue(app, &serde_json::from_value(p)?)?),
 

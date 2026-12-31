@@ -49,7 +49,7 @@ export function Exports() {
                   <div className={cx("selectable text-sm break-words", j.status === "failed" ? "text-danger" : "text-muted")}>{j.status === "failed" ? j.error : "Cancelled"}</div>
                 </div>
                 <Button icon={RotateCcw} onClick={() => void attempt(rpc("jobs.retry", { id: j.id }))}>
-                  {j.progress > 0 && ["analyze", "autopilot", "download"].includes(j.kind) ? "Continue" : "Try again"}
+                  {j.progress > 0 && ["analyze", "autopilot", "clips", "download"].includes(j.kind) ? "Continue" : "Try again"}
                 </Button>
               </li>
             ))}

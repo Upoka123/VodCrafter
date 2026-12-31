@@ -36,6 +36,9 @@ impl Default for Look {
 /// wherever the folder of a video has nothing of its own.
 pub const CHANNEL: &str = "channel";
 
+/// The entry for upright clips: which moments are worth one, how they are cut, framed and worded.
+pub const CLIPS: &str = "clips";
+
 /// A title or description to learn from, written in by hand or read from a video page.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -68,6 +71,11 @@ pub struct Data {
     /// Cover pictures added by hand or fetched from the channel.
     pub covers: Vec<String>,
     pub samples: Vec<Sample>,
+    /// Clips only: which moments make a good one, how the picture is framed (auto | fill | fit), and
+    /// rules of the user that always hold.
+    pub moment_guide: String,
+    pub layout: String,
+    pub rules: String,
     /// Fields the user wrote; learning leaves them alone.
     pub own: Vec<String>,
     /// Videos the current state was learned from.
@@ -95,8 +103,8 @@ pub fn list(app: &App) -> Result<Vec<Folder>> {
 }
 
 pub fn get(app: &App, id: &str) -> Result<Folder> {
-    if id == CHANNEL {
-        app.db.exec("INSERT OR IGNORE INTO folders VALUES(?1,'Whole channel',?2,?3)", (CHANNEL, serde_json::to_string(&Data::default())?, now()))?;
+    if let Some(name) = [(CHANNEL, "Whole channel"), (CLIPS, "TikTok clips")].iter().find(|x| x.0 == id).map(|x| x.1) {
+        app.db.exec("INSERT OR IGNORE INTO folders VALUES(?1,?2,?3,?4)", (id, name, serde_json::to_string(&Data::default())?, now()))?;
     }
     list(app)?.into_iter().find(|f| f.id == id).ok_or_else(|| Error::NotFound(format!("folder {id}")))
 }
@@ -150,7 +158,7 @@ pub fn update(app: &App, id: &str, name: Option<&str>, patch: &Json) -> Result<F
     let mut v = serde_json::to_value(&f.data)?;
     let mut own = f.data.own.clone();
     for (k, x) in patch.as_object().into_iter().flatten() {
-        if !["about", "title_guide", "description_guide", "footer", "cover_guide", "look", "channel", "covers", "samples"].contains(&k.as_str()) {
+        if !["about", "title_guide", "description_guide", "footer", "cover_guide", "look", "channel", "covers", "samples", "moment_guide", "layout", "rules"].contains(&k.as_str()) {
             return Err(Error::Invalid(format!("a folder has no field \"{k}\" that can be changed")));
         }
         own.retain(|o| o != k);
@@ -164,6 +172,9 @@ pub fn update(app: &App, id: &str, name: Option<&str>, patch: &Json) -> Result<F
     // Pictures are shown to the language model, so a patch can only take examples out. New ones come
     // through add_covers, which makes a copy, or from the page of a video.
     d.covers.retain(|c| f.data.covers.contains(c));
+    if !["", "auto", "fill", "fit"].contains(&d.layout.as_str()) {
+        return Err(Error::invalid("layout must be auto, fill or fit"));
+    }
     for s in &mut d.samples {
         if !s.url.is_empty() {
             media::check_url(&s.url)?;
@@ -444,8 +455,9 @@ fn learn_once(ctx: &Ctx, id: &str) -> Result<Vec<String>> {
                 if !found.is_empty() {
                     st.guidance = t("guidance");
                 }
+                let (own_moment, own_layout) = (f.id != CLIPS || mine("moment_guide"), f.id != CLIPS || mine("layout"));
                 let d = &mut f.data;
-                for (own, field, k) in [(own_about, &mut d.about, "about"), (own_title, &mut d.title_guide, "title_guide"), (own_desc, &mut d.description_guide, "description_guide"), (own_foot, &mut d.footer, "footer"), (own_cover, &mut d.cover_guide, "cover_guide")] {
+                for (own, field, k) in [(own_about, &mut d.about, "about"), (own_title, &mut d.title_guide, "title_guide"), (own_desc, &mut d.description_guide, "description_guide"), (own_foot, &mut d.footer, "footer"), (own_cover, &mut d.cover_guide, "cover_guide"), (own_moment, &mut d.moment_guide, "moment_guide"), (own_layout, &mut d.layout, "layout")] {
                     if !own {
                         *field = t(k);
                     }
@@ -526,24 +538,44 @@ fn describe(ctx: &Ctx, f: &Folder, all: &[Media], found: &[Profile]) -> Result<J
     }
     images.extend(f.data.covers.iter().chain(f.data.samples.iter().filter(|s| !s.auto).map(|s| &s.cover)).map(std::path::PathBuf::from).filter(|c| c.is_file()).map(|c| ("Another cover of this kind:".to_string(), c)));
     images.truncate(12);
+    if f.id == CLIPS {
+        // How the picture is divided only shows in the picture.
+        for m in all.iter().filter(|m| m.online).take(6) {
+            for part in [0.25, 0.7] {
+                if let Ok(p) = media::thumbnail(&ctx.app, &m.id, (m.duration as f64 * part) as i64, 480) {
+                    images.push((format!("Picture from the clip \"{}\":", m.name), p));
+                }
+            }
+        }
+    }
     let fonts = ["Arial Black", "Impact", "Segoe UI", "Bahnschrift", "Verdana", "Georgia", "Comic Sans MS"];
     let (s, b) = (json!({"type": "string"}), json!({"type": "boolean"}));
-    let schema = object(json!({
+    let mut schema = json!({
         "about": s, "style_description": s, "guidance": s, "title_guide": s, "description_guide": s, "footer": s, "cover_guide": s,
         "look": object(json!({"font": {"type": "string", "enum": fonts}, "color": s, "stroke_color": s, "box_color": s, "uppercase": b, "cutout": b})),
-    }));
-    let prompt = format!(
+    });
+    if f.id == CLIPS {
+        schema["moment_guide"] = s.clone();
+        schema["layout"] = json!({"type": "string", "enum": ["auto", "fill", "fit"]});
+    }
+    let schema = object(schema);
+    let mut prompt = format!(
         "{text}\nReturn:\nabout: one or two sentences saying which content belongs into this folder, so that a new video can be matched to it.\nstyle_description: one sentence.\n\
 guidance: 8-14 directions for the editor covering the flow from the first second to the last: hook, set-up, order, pacing and its changes, humour, reactions, what gets cut, captions, sound, ending.\n\
 title_guide: how titles are written, with their language.\ndescription_guide: how the text above the links is written.\nfooter: the block of links and fixed lines that is the same in the descriptions, copied exactly with its line breaks; empty if they share none.\n\
 cover_guide: composition, faces, objects, colours and text of the covers.\nlook: the lettering on the covers. Colours as #rrggbb; box_color is the box behind the text, empty if none; cutout is true if people are cut out and set in front of the background."
     );
+    if f.id == CLIPS {
+        prompt += "\n\nThese are short upright clips for TikTok, so read the fields that way. The directions will be used for other streams with other people, topics and languages: say how such a clip works and leave out the language, names, shows and subjects of the examples. If there are few examples, keep to what would hold for others like them. guidance: the first second, how fast the point comes, what is left out, zooms, captions, sound and how it ends. title_guide: the text shown on the picture at the start. description_guide: the text of the post and its hashtags. \
+moment_guide: 5-10 directions on which moments of a long stream make such a clip: kind of moment, what must be in it, how much context, what never works. \
+layout: fill when the picture is cropped to fill the upright screen, fit when the whole wide picture stands in front of a blurred background, auto when both occur, the screen is divided, or it cannot be told.";
+    }
     llm::ask(&ctx.app, &Ask { tier: Tier::Plan, system: SYSTEM, prompt, schema, images }, &|| ctx.cancelled())
 }
 
 /// The folders as the planner sees them: number, name, content and way of telling.
 pub fn choices(app: &App) -> Result<Vec<Folder>> {
-    Ok(list(app)?.into_iter().filter(|f| f.id != CHANNEL && !f.data.style.is_empty()).collect())
+    Ok(list(app)?.into_iter().filter(|f| f.id != CHANNEL && f.id != CLIPS && !f.data.style.is_empty()).collect())
 }
 
 #[cfg(test)]

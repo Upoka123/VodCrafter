@@ -2,6 +2,7 @@ pub mod analyze;
 pub mod assistant;
 pub mod autopilot;
 pub mod build;
+pub mod clips;
 pub mod folders;
 pub mod joins;
 pub mod llm;

@@ -25,7 +25,7 @@ Settings shows the exact command, of this form:
 claude mcp add vodcrafter -- "C:\…\vodcrafter-cli.exe" mcp
 ```
 
-The 25 tools cover the whole workflow: library and downloads, reference folders, automations, analysis, transcripts and search, styles, concepts, timelines, all edit operations, checks, exports, titles and covers, publishing, jobs, preferences and deletion. API keys and folders can only be changed in the app.
+The 26 tools cover the whole workflow: library and downloads, reference folders, automations, analysis, transcripts and search, styles, concepts, upright clips, timelines, all edit operations, checks, exports, titles and covers, publishing, jobs, preferences and deletion. API keys and folders can only be changed in the app.
 
 To keep token use low, lists come back as short lines, clip ids are shortened, several frames arrive as one picture, and the details of the edit operations are only read when needed. A client can also do the thinking itself, so that no second model is paid: `analyze_recording` with `use_llm=false`, then `read_recording`, then `create_timeline` with its own `cuts`.
 

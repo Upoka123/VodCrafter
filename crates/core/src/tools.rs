@@ -6,7 +6,7 @@
 //! `reference`, lists are plain lines instead of JSON, clip ids are shortened to a unique start,
 //! and several pictures come back as one contact sheet.
 
-use crate::ai::{analyze, assistant, autopilot, build, folders, llm, planner, sfx, signals, style, worker};
+use crate::ai::{analyze, assistant, autopilot, build, clips, folders, llm, planner, sfx, signals, style, worker};
 use crate::app::App;
 use crate::error::{Error, Result};
 use crate::jobs;
@@ -391,16 +391,55 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "concepts",
-        description: "Video proposals. list (media?): short. get (concept): sections with their ranges in the recording. create (media, title, synopsis, beats, hook?, ending?, minutes?): beats in viewing order, by story rather than by the clock. update (concept, patch: title, hook, synopsis, ending, target seconds, beats, cold_open [start,end], status proposed|rejected).",
+        description: "Video proposals. list (media?): short. get (concept): sections with their ranges in the recording. create (media, title, synopsis, beats, hook?, ending?, minutes?, short? = upright clip): beats in viewing order, by story rather than by the clock. update (concept, patch: title, hook, synopsis, ending, target seconds, beats, cold_open [start,end], status proposed|rejected).",
         schema: || {
             let beat = schema(json!({"role": one_of(analyze::ROLES), "title": s(""), "purpose": s(""), "start": num(""), "end": num("")}), &["role", "title", "start", "end"]);
             schema(
-                json!({"action": one_of(&["list", "get", "create", "update"]), "concept": s(""), "media": s(""), "title": s(""), "hook": s("Opening promise"), "synopsis": s(""), "ending": s(""), "minutes": num(""), "beats": list_of(beat, ""), "patch": {"type": "object"}}),
+                json!({"action": one_of(&["list", "get", "create", "update"]), "concept": s(""), "media": s(""), "title": s(""), "hook": s("Opening promise"), "synopsis": s(""), "ending": s(""), "minutes": num(""), "short": boolean(""), "beats": list_of(beat, ""), "patch": {"type": "object"}}),
                 &["action"],
             )
         },
         writes: true,
         run: concepts,
+    },
+    Tool {
+        name: "clips",
+        description: "Upright clips for TikTok, Shorts and Reels. find (media, count?, seconds?, brief?, make?, render?): proposes moments -> job, then concepts list; make also builds the timelines, render also the files. make (concepts, brief?, render?): builds chosen proposals. For your own selection use concepts create with short=true, then create_timeline. rate (concept, rating good|bad|none, note?): the user's verdict; later clips learn from it. study (channel: TikTok @name or channel link, count?): downloads its most watched clips as examples. Guides, rules and layout (auto|fill|fit) are fields of folder \"clips\".",
+        schema: || {
+            schema(
+                json!({"action": one_of(&["find", "make", "rate", "study"]), "media": s(""), "count": int("Default 8"), "seconds": num("Wanted length, 0 = as the moment needs"), "brief": s("Wishes"), "make": boolean(""), "render": boolean(""), "concepts": list_of(s(""), ""), "concept": s(""), "rating": one_of(&["good", "bad", "none"]), "note": s("Why"), "channel": s("")}),
+                &["action"],
+            )
+        },
+        writes: true,
+        run: |app, a| match a.s("action") {
+            "rate" => {
+                let rating = match a.need("rating")? {
+                    "good" => 1,
+                    "bad" => -1,
+                    _ => 0,
+                };
+                planner::update(app, a.need("concept")?, &json!({"rating": rating, "note": a.s("note")}))?;
+                done()
+            }
+            "study" => {
+                let jobs = clips::study(app, a.need("channel")?, a.n("count", 6))?;
+                Ok(json!({"jobs": jobs.iter().map(|j| j.id.as_str()).collect::<Vec<_>>()}))
+            }
+            action => {
+                let concepts: Vec<String> = if a.v["concepts"].is_null() { vec![] } else { serde_json::from_value(a.v["concepts"].clone())? };
+                if action == "make" && concepts.is_empty() {
+                    return Err(Error::invalid("name the concepts to make"));
+                }
+                let render = a.v["render"] == true;
+                let media = match concepts.first() {
+                    Some(c) if a.s("media").is_empty() => planner::get(app, c)?.media_id,
+                    _ => a.need("media")?.into(),
+                };
+                let r = clips::Request { media, count: a.n("count", 8), seconds: a.f("seconds"), brief: a.s("brief").into(), make: action == "make" || render || a.v["make"] == true, concepts: if action == "make" { concepts } else { vec![] }, export: render.then(Default::default), parent: None };
+                started(clips::enqueue(app, &r)?)
+            }
+        },
     },
     Tool {
         name: "create_timeline",
@@ -418,10 +457,10 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "run_autopilot",
         description: "Everything in one job: download, analyse, plan, edit and render several videos. The least work for you; VodCrafter's own language model does the thinking.",
-        schema: || schema(json!({"media": s("Media id, or"), "url": s("a link"), "count": int("1-12, default 3"), "minutes": num(""), "brief": s("Wishes"), "style": s("A style, folder:ID, or auto = the fitting reference folder for each video"), "render": boolean("Default true")}), &[]),
+        schema: || schema(json!({"media": s("Media id, or"), "url": s("a link"), "count": int("1-12, default 3"), "minutes": num(""), "clips": int("Also this many upright clips, default 0"), "brief": s("Wishes"), "style": s("A style, folder:ID, or auto = the fitting reference folder for each video"), "render": boolean("Default true")}), &[]),
         writes: true,
         run: |app, a| {
-            let r = autopilot::Request { media: a.s("media").into(), url: a.s("url").into(), count: a.n("count", 3), minutes: a.f("minutes"), brief: a.s("brief").into(), style: a.s("style").into(), export: (a.v["render"] != false).then(Default::default), ..Default::default() };
+            let r = autopilot::Request { media: a.s("media").into(), url: a.s("url").into(), count: a.n("count", 3), clips: a.n("clips", 0), minutes: a.f("minutes"), brief: a.s("brief").into(), style: a.s("style").into(), export: (a.v["render"] != false).then(Default::default), ..Default::default() };
             started(autopilot::enqueue(app, &r)?)
         },
     },
@@ -931,7 +970,13 @@ fn frames(app: &App, a: &Args) -> Result<Json> {
 }
 
 fn concept_text(c: &planner::Concept, full: bool) -> String {
-    let mut o = format!("{} \"{}\" {}, about {:.0} s of video", c.id, c.title, c.status, to_secs(c.plan.target));
+    let kind = match (c.plan.short, c.plan.rating) {
+        (false, _) => "",
+        (_, 1..) => "liked clip, ",
+        (_, 0) => "clip, ",
+        _ => "disliked clip, ",
+    };
+    let mut o = format!("{} \"{}\" {kind}{}, about {:.0} s of video", c.id, c.title, c.status, to_secs(c.plan.target));
     if let Some(p) = &c.project_id {
         let _ = write!(o, ", project {p}");
     }
@@ -962,7 +1007,7 @@ fn concepts(app: &App, a: &Args) -> Result<Json> {
             let mut beats = a.v["beats"].clone();
             convert_times(&mut beats, true);
             let beats: Vec<planner::Beat> = if beats.is_null() { vec![] } else { serde_json::from_value(beats)? };
-            let plan = planner::Plan { hook: a.s("hook").into(), synopsis: a.need("synopsis")?.into(), ending: a.s("ending").into(), beats, ..Default::default() };
+            let plan = planner::Plan { hook: a.s("hook").into(), synopsis: a.need("synopsis")?.into(), ending: a.s("ending").into(), beats, short: a.v["short"] == true, folder: if a.v["short"] == true { folders::CLIPS.into() } else { String::new() }, ..Default::default() };
             Ok(json!({"concept": new_concept(app, a.need("media")?, a.need("title")?, plan, a.f("minutes"))?}))
         }
         _ => {

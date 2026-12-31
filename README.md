@@ -58,6 +58,14 @@ VodCrafter does that work overnight. It doesn't throw together random highlights
 
 <br>
 
+## Clips for TikTok, Shorts and Reels
+
+From the same stream VodCrafter also cuts upright clips: it picks the moments that stand on their own, follows the face, puts two people or camera and game above each other, adds captions and a headline, and writes the post with its hashtags.
+
+And it learns how **you** want them. Name a TikTok or Shorts channel you like, drop in your own examples, write down your rules, and rate what it makes. The next clips follow.
+
+<br>
+
 ## A real editor, not a black box
 
 Every video opens as a normal timeline. Trim, split, move, undo. Or just tell the assistant: *“make the intro shorter and zoom in when he laughs.”*

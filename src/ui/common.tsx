@@ -67,7 +67,7 @@ export function TimeInput({ value, commit, label }: { value: Us; commit: (t: Us)
 export function StyleSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const styles = useQuery<StyleProfile[]>("styles.list", {}, ["style"]);
   const folders = useQuery<Folder[]>("folders.list", {}, ["folder"]);
-  const list = folders.data?.filter((f) => f.style) ?? [];
+  const list = folders.data?.filter((f) => f.style && f.id !== "clips") ?? [];
   const own = new Set(list.map((f) => f.style));
   const options: [string, string][] = [["auto", "Automatic, by content"], ...list.map((f) => [`folder:${f.id}`, `Folder: ${f.name}`] as [string, string]), ...(styles.data ?? []).filter((s) => !own.has(s.id)).map((s) => [s.id, s.name] as [string, string])];
   return <Select label="Style" value={value} onChange={onChange} options={options} />;

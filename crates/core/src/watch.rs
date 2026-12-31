@@ -34,6 +34,8 @@ pub struct Data {
     pub min_minutes: f64,
     /// Videos made from each stream.
     pub count: usize,
+    /// Upright clips made from each stream.
+    pub clips: usize,
     pub minutes: f64,
     pub brief: String,
     /// "auto" picks the fitting reference folder for each video.
@@ -43,7 +45,7 @@ pub struct Data {
 
 impl Default for Data {
     fn default() -> Self {
-        Data { channel: String::new(), source: "both".into(), enabled: true, min_minutes: 30.0, count: 2, minutes: 0.0, brief: String::new(), style: "auto".into(), publish: None }
+        Data { channel: String::new(), source: "both".into(), enabled: true, min_minutes: 30.0, count: 2, clips: 0, minutes: 0.0, brief: String::new(), style: "auto".into(), publish: None }
     }
 }
 
@@ -97,7 +99,7 @@ fn channel(s: &str) -> Result<String> {
 
 fn check_data(app: &App, d: &mut Data) -> Result<()> {
     d.channel = channel(&d.channel)?;
-    if !["both", "twitch", "vodvod"].contains(&d.source.as_str()) || !(1..=12).contains(&d.count) || !(0.0..=600.0).contains(&d.minutes) || !(0.0..=1440.0).contains(&d.min_minutes) {
+    if !["both", "twitch", "vodvod"].contains(&d.source.as_str()) || d.count > 12 || d.clips > 30 || d.count + d.clips == 0 || !(0.0..=600.0).contains(&d.minutes) || !(0.0..=1440.0).contains(&d.min_minutes) {
         return Err(Error::invalid("invalid automation settings"));
     }
     crate::ai::style::get(app, &d.style)?;
@@ -289,7 +291,7 @@ pub fn begin(app: &App, id: &str, key: &str) -> Result<Job> {
     let day = i.started_at.and_then(chrono::DateTime::from_timestamp_millis).map(|t| t.with_timezone(&chrono::Local).format(" · %Y-%m-%d").to_string()).unwrap_or_default();
     let d = w.data;
     let r = autopilot::Request {
-        url: i.url.clone(), alt: i.alt.clone(), title: format!("{}{day}", i.title), count: d.count, minutes: d.minutes, brief: d.brief, style: d.style, export: Some(ExportSettings::default()), package: true,
+        url: i.url.clone(), alt: i.alt.clone(), title: format!("{}{day}", i.title), count: d.count, clips: d.clips, minutes: d.minutes, brief: d.brief, style: d.style, export: Some(ExportSettings::default()), package: true,
         publish: d.publish.map(|p| youtube::Plan { stream: i.started_at, ..p }), ..Default::default()
     };
     let j = autopilot::enqueue(app, &r)?;

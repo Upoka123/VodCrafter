@@ -50,6 +50,17 @@ pub struct Plan {
     pub beats: Vec<Beat>,
     /// Shared footage with other concepts: (title, share 0-1).
     pub overlaps: Vec<(String, f64)>,
+    /// An upright clip for TikTok, Shorts and Reels instead of a long video. `hook` is then the
+    /// text shown on the picture at the start.
+    pub short: bool,
+    /// Text of the post, for clips.
+    pub caption: String,
+    pub tags: Vec<String>,
+    /// The user wrote these texts, so a new version keeps them.
+    pub worded: bool,
+    /// What the user thinks of a clip: 1 good, -1 bad. The next clips learn from it.
+    pub rating: i8,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -189,7 +200,7 @@ pub fn run(ctx: &Ctx) -> Result<Json> {
         return Err(Error::Conflict("no usable moments were found in this recording".into()));
     }
     let stories = analyze::stories(app, &m.id)?;
-    let existing: Vec<Concept> = list(app, Some(&m.id))?.into_iter().filter(|c| c.status != "rejected").collect();
+    let existing: Vec<Concept> = list(app, Some(&m.id))?.into_iter().filter(|c| c.status != "rejected" && !c.plan.short).collect();
     ctx.progress(0.1, "Looking for stories worth telling");
     let mut found: Vec<(String, Plan, f64)> = if llm::provider(&app.settings()).is_some() {
         let st = style::get(app, &req.style)?;
@@ -270,7 +281,7 @@ pub fn run(ctx: &Ctx) -> Result<Json> {
     Ok(json!({"concepts": ids}))
 }
 
-fn parse(x: &Json, ev: &[Event], duration: Us) -> Option<(String, Plan, f64)> {
+pub(super) fn parse(x: &Json, ev: &[Event], duration: Us) -> Option<(String, Plan, f64)> {
     let s = |k: &str| x[k].as_str().unwrap_or("").to_string();
     let mut beats: Vec<Beat> = vec![];
     for b in x["beats"].as_array()? {
@@ -316,7 +327,7 @@ fn parse(x: &Json, ev: &[Event], duration: Us) -> Option<(String, Plan, f64)> {
         target: secs(x["minutes"].as_f64().unwrap_or(10.0) * 60.0).min(total).max(10 * SEC),
         cold_open: x["cold_open_event"].as_u64().and_then(|i| ev.get(i as usize)).map(|e| (e.start, e.end)),
         beats,
-        overlaps: vec![],
+        ..Default::default()
     };
     Some((s("title"), plan, x["score"].as_f64().unwrap_or(0.5).clamp(0.0, 1.0)))
 }

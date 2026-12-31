@@ -121,6 +121,7 @@ fn builtins() -> Vec<Profile> {
                 ..Default::default()
             },
         ),
+        make("clips", "Short clips", super::clips::style()),
         make(
             "relaxed",
             "Relaxed",

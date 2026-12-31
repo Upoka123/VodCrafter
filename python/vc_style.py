@@ -84,7 +84,7 @@ def reference(p, report):
     report(0.35, "Measuring zooms and transitions")
     ts, grey, luma, zoom_steps, colour_stats, ocr_frames = [], [], [], [], [], []
     ring, before_cut, after_cut = [], {}, {}
-    ci, ocr_gap, last_ocr = 0, max(2.0, dur / 180), -10.0
+    ci, ocr_gap, last_ocr = 0, max(min(2.0, dur / 24), dur / 180), -10.0
     prev = None
     for t, g, img in _sampled(path, lambda x: report(0.35 + 0.3 * x, "Measuring zooms and transitions")):
         while ci < len(cuts) and t >= cuts[ci]:
