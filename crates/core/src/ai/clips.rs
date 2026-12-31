@@ -291,7 +291,7 @@ pub fn find(ctx: &Ctx) -> Result<Json> {
         kept.push(f);
     }
     if kept.is_empty() {
-        return Err(Error::Conflict(if existing.is_empty() { "no moment is strong enough for a clip of its own" } else { "nothing new was found beyond the existing clips" }.into()));
+        return Err(Error::Conflict(if existing.is_empty() { "no moment is strong enough for a clip of its own" } else if !req.brief.trim().is_empty() { "nothing new was found that fits the wishes" } else { "nothing new was found beyond the existing clips" }.into()));
     }
     let mut ids = vec![];
     for (title, plan, score) in kept.iter().rev() {
@@ -491,6 +491,13 @@ fn frame(samples: &[(Us, Faces)], camera: Option<[f64; 4]>, screen: bool, layout
         return Frame::Fit;
     }
     let mid = |f: &[f64; 4]| f[0] + f[2] / 2.0;
+    // While somebody sits in the small camera picture, large faces belong to what is being watched.
+    if let Some(c) = camera {
+        let inside = |f: &[f64; 4]| f[3] < 0.2 && mid(f) > c[0] && mid(f) < c[0] + c[2] && f[1] + f[3] / 2.0 > c[1] && f[1] + f[3] / 2.0 < c[1] + c[3];
+        if samples.iter().filter(|s| s.1.iter().any(inside)).count() * 5 >= samples.len() * 2 && !samples.is_empty() {
+            return Frame::Camera(c, screen);
+        }
+    }
     let large: Vec<(Us, Vec<&[f64; 4]>)> = samples.iter().map(|s| (s.0, s.1.iter().filter(|f| f[3] >= LARGE).collect::<Vec<_>>())).filter(|s| !s.1.is_empty()).collect();
     if large.len() * 5 >= samples.len() * 2 && !large.is_empty() {
         let line = median(large.iter().map(|s| s.1[0][1] + s.1[0][3] / 2.0).collect());
@@ -613,9 +620,20 @@ fn shots(t: &Track, (a, b): (Us, Us), screen: &dyn Fn(Us) -> bool, layout: &str,
     at.push(b);
     let mut out: Vec<Shot> = vec![];
     let kind = |f: &Frame| std::mem::discriminant(f);
+    let mut last_camera: Option<bool> = None;
     for w in at.windows(2) {
         let of = |x: Us, y: Us| t.samples.iter().filter(|s| s.0 >= x - 20_000 && s.0 < y).cloned().collect::<Vec<_>>();
-        let f = frame(&of(w[0], w[1]), t.camera, screen(w[0]), layout, crop);
+        // Once the content fills the lower part, a cut inside it does not change how it is shown.
+        let f = match frame(&of(w[0], w[1]), t.camera, last_camera.unwrap_or_else(|| screen(w[0])), layout, crop) {
+            Frame::Camera(c, whole) => {
+                last_camera = Some(whole);
+                Frame::Camera(c, whole)
+            }
+            f => {
+                last_camera = None;
+                f
+            }
+        };
         match out.last_mut() {
             // Cuts inside a video that is being watched change nothing about the framing.
             Some(l) if kind(&l.frame) == kind(&f) && !matches!(f, Frame::Fill(..)) => l.b = w[1],
@@ -870,6 +888,14 @@ mod tests {
         assert_eq!(frame(&s(&[&[left]]), None, false, "fit", CROP), Frame::Fit);
         // A recording that is upright already needs nothing.
         assert!(matches!(frame(&s(&[&[left]]), None, false, "", 1.0), Frame::Fill(p, _) if p.is_empty()));
+    }
+
+    #[test]
+    fn a_large_face_in_a_watched_video_is_not_the_streamer() {
+        let (streamer, film, camera) = ([0.1, 0.1, 0.05, 0.12], [0.45, 0.2, 0.2, 0.5], Some([0.0, 0.0, 0.32, 0.32]));
+        assert!(matches!(frame(&s(&[&[film, streamer], &[film, streamer], &[film]]), camera, true, "", CROP), Frame::Camera(..)));
+        // The camera filling the whole picture: nobody sits in the corner any more.
+        assert!(matches!(frame(&s(&[&[film], &[film]]), camera, true, "", CROP), Frame::Fill(..)));
     }
 
     #[test]

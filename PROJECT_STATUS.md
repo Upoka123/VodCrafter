@@ -10,7 +10,7 @@ Last updated: 2026-12-31
 - Editor: playback, split, titles, effects, undo, history, export dialog; preview compared with the renderer
 - Export: H.264 and HEVC on the graphics card, H.264 on the processor, loudness and picture check
 - Style learning from a reference video; assistant in the editor through Claude Code
-- Upright clips: four found, built and rendered from a real 105-minute stream in 2.5 minutes; following a face, two people, camera above a shared screen; learning from TikTok clips by channel name
+- Upright clips: four found, built and rendered from a real 105-minute stream in 2.5 minutes; following a face, two people, camera above a shared screen or a watched video; ratings steer the next search; learning from TikTok clips by channel name
 - MCP: 26 tools, the later ones (packaging, publishing, automation) only partly tried; a complete cut without VodCrafter's own language model, edits, undo, export, deletion
 - Joins on a real stream: every cut sits between words, sentences are finished, and the story may leave the order of the recording
 - Packaging on a real film: titles, description, chapters and three covers with the person cut out
